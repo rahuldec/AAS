@@ -157,7 +157,6 @@ const ICON = {
   appointments: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>',
   opd: '<path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/>',
   admin: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
-  leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
 };
 const NAV = [
   ['dashboard', 'Today', null],
@@ -167,7 +166,7 @@ const NAV = [
   ['admin', 'Admin', []],
 ];
 const SKELETON = '<div aria-busy="true" aria-label="Loading"><div class="skeleton h"></div><div class="skeleton"></div><div class="skeleton w"></div><div class="skeleton"></div></div>';
-const LOGO = `<span class="brand-mark">${svg(ICON.leaf, 22)}</span>`;
+const LOGO = '<img src="/img/logo-deep.png" alt="Aas Ayurveda — healing with panchkarma" width="640" height="219">';
 
 async function boot() {
   try { ME = await api('auth.me'); } catch { ME = null; }
@@ -177,7 +176,7 @@ async function boot() {
   }
   $('#app').innerHTML = `<button type="button" class="skip">Skip to main content</button><div class="shell">
     <aside class="side no-print">
-      <div class="brand">${LOGO}<span>AAS <b>Ayurveda</b></span></div>
+      <a class="brand" href="#/dashboard">${LOGO}</a>
       <div class="branch">${esc(ME.branch_name)}</div>
       <nav class="nav" aria-label="Main">${NAV.filter(n => !n[2] || can(...n[2])).map(([k, l]) => `<a href="#/${k}" data-k="${k}">${svg(ICON[k])}<span>${esc(l)}</span></a>`).join('')}</nav>
       <div class="me"><a href="#/account" title="My account">${esc(ME.name)}</a><span class="role">${esc(ME.role)}</span><button type="button" id="logout">Log out</button></div>
@@ -210,7 +209,7 @@ async function route(initial) {
 }
 
 function loginView() {
-  $('#app').innerHTML = `<main class="auth"><div class="logo">${LOGO}<span>AAS <b>Ayurveda</b></span></div>
+  $('#app').innerHTML = `<main class="auth"><div class="logo">${LOGO}</div>
     <form class="card"><h1>Staff login</h1>
       <div class="grid">${field('username', 'Username', 'text', { required: true, full: true, auto: 'username' })}${field('password', 'Password', 'password', { required: true, full: true, auto: 'current-password' })}</div>
       <div class="actions"><button class="primary">Log in</button></div></form></main>`;
@@ -218,7 +217,7 @@ function loginView() {
 }
 
 function setupView() {
-  $('#app').innerHTML = `<main class="auth"><div class="logo">${LOGO}<span>AAS <b>Ayurveda</b></span></div>
+  $('#app').innerHTML = `<main class="auth"><div class="logo">${LOGO}</div>
     <form class="card"><h1>Create admin login</h1><p class="muted small">First-time setup. This screen disappears once done.</p>
       <div class="grid">
         ${field('username', 'Username', 'text', { required: true, full: true, auto: 'username' })}
@@ -467,7 +466,7 @@ async function consult(view, id) {
 
   view.innerHTML = `<div class="bar"><h1>Consultation</h1>${badge(c.status)}<span class="muted">${esc(fmtDT(c.created_at))} · Dr ${esc(c.doctor)}</span>
       <button type="button" id="print">Print</button></div>
-    <div class="print-only"><h2>AAS Ayurveda — ${esc(ME.branch_name)}</h2><p><b>${esc(fullName(p))}</b> · ${esc(p.patient_code)} · ${esc(age(p.dob))} ${esc(p.gender || '')} · ${esc(p.phone)}</p></div>
+    <div class="print-only">${LOGO}<p><b>${esc(fullName(p))}</b> · ${esc(p.patient_code)} · ${esc(age(p.dob))} ${esc(p.gender || '')} · ${esc(p.phone)}</p></div>
     <div class="two"><aside class="no-print">
       <div class="card pcard"><div class="name"><a href="#/patient/${esc(p.id)}">${esc(fullName(p))}</a></div>
         <div class="code">${esc(p.patient_code)}</div><div class="muted">${esc(age(p.dob))} ${esc(p.gender || '')} · ${esc(p.phone)}</div></div>
