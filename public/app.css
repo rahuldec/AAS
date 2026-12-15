@@ -161,3 +161,4 @@ input.qty { width: 90px; }
 .chip { flex-wrap: wrap; max-width: 100%; }
 @media (max-width: 820px) { .grow { min-width: 100%; } .bar h1 { width: 100%; } }
 .two > * { min-width: 0; }
+.bar > select, .bar > input[type=date] { width: auto; }

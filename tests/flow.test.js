@@ -34,11 +34,10 @@ test('full clinic flow', async () => {
   const admin = await login('admin');
   assert.equal((await call('patients.search', {})).status, 401, 'no cookie → 401');
 
-  for (const role of ['receptionist', 'doctor', 'therapist', 'pharmacist'])
+  for (const role of ['receptionist', 'doctor'])
     await ok('staff.save', { name: role, username: role, role, password: '1234' }, admin);
-  const [rec, doc, ther, pharm] = await Promise.all(['receptionist', 'doctor', 'therapist', 'pharmacist'].map(r => login(r)));
-  const staff = await ok('staff.options', {}, rec);
-  const therapist = staff.find(s => s.role === 'therapist');
+  assert.equal((await call('staff.save', { name: 'x', username: 'x', role: 'pharmacist', password: '1' }, admin)).status, 400, 'removed role rejected');
+  const [rec, doc] = await Promise.all(['receptionist', 'doctor'].map(r => login(r)));
 
   // reception registers + books
   assert.equal((await call('patients.create', { first_name: 'Asha', phone: '9800000001' }, rec)).status, 400, 'privacy ack required');
@@ -51,12 +50,7 @@ test('full clinic flow', async () => {
 
   // clinical separation
   assert.equal((await call('opd.queue', day(), rec)).status, 403);
-  assert.equal((await call('consult.start', { patient_id: p.id }, ther)).status, 403);
-
-  // pharmacy stock, therapy catalog
-  const med = await ok('medicines.save', { name: 'Yogaraja Guggulu', form: 'Vati / Gutika', unit: 'tab', price: 5, reorder_level: 10 }, pharm);
-  await ok('medicines.adjust', { id: med.id, delta: 100, reason: 'New stock received' }, pharm);
-  const basti = (await ok('therapies.list', {}, doc)).find(t => t.name.startsWith('Anuvasana'));
+  assert.equal((await call('consult.start', { patient_id: p.id }, rec)).status, 403);
 
   // doctor consults
   const q = await ok('opd.queue', day(), doc);
@@ -64,8 +58,7 @@ test('full clinic flow', async () => {
   const c = await ok('consult.start', { patient_id: p.id, appointment_id: appt.id }, doc);
   assert.equal((await ok('consult.start', { patient_id: p.id, appointment_id: appt.id }, doc)).id, c.id, 'idempotent');
   const base = { id: c.id, chief_complaint: 'Knee pain', assessment: { 'prakriti.type': 'Vata-Pitta', 'agni.type': 'Mandagni' },
-    rx: [{ medicine_id: med.id, medicine_name: 'Yogaraja Guggulu', dose: '2 tab', frequency: 'BD – twice daily', qty: 30 }],
-    plans: [{ therapy_id: basti.id, sessions_planned: 2 }] };
+    rx: [{ medicine_name: 'Yogaraja Guggulu', dose: '2 tab', frequency: 'BD – twice daily', duration_days: 15 }] };
   await ok('consult.save', base, doc);
   assert.equal((await call('consult.save', { ...base, finalize: true }, doc)).status, 400, 'diagnosis required');
   await ok('consult.save', { ...base, diagnosis: 'Sandhigata Vata', finalize: true }, doc);
@@ -73,6 +66,7 @@ test('full clinic flow', async () => {
   const got = await ok('consult.get', { id: c.id }, doc);
   assert.equal(got.consultation.assessment['agni.type'], 'Mandagni');
   assert.equal(got.editable, false);
+  assert.equal(got.rx[0].medicine_name, 'Yogaraja Guggulu');
 
   // Prakriti carries forward to the next visit
   const c2 = await ok('consult.start', { patient_id: p.id }, doc);
@@ -84,35 +78,10 @@ test('full clinic flow', async () => {
   assert.equal(recProfile.consultations, undefined, 'reception never sees clinical notes');
   assert.equal((await ok('patients.profile', { id: p.id }, doc)).consultations.length, 1);
 
-  // pharmacy dispenses
-  const pending = await ok('pharmacy.pending', {}, pharm);
-  assert.equal(pending.length, 1);
-  assert.equal((await call('pharmacy.dispense', { id: pending[0].id, qty: 31 }, pharm)).status, 400);
-  await ok('pharmacy.dispense', { id: pending[0].id, qty: 30 }, pharm);
-  assert.equal(Number((await ok('medicines.list', {}, pharm))[0].stock), 70);
-  assert.equal((await ok('pharmacy.pending', {}, pharm)).length, 0);
-
-  // Panchakarma sessions complete the plan
-  const [plan] = await ok('therapy.plans', {}, rec);
-  for (let i = 0; i < 2; i++) await ok('therapy.schedule', { plan_id: plan.id, scheduled_at: new Date().toISOString(), therapist_id: therapist.id }, rec);
-  for (const s of await ok('therapy.sessions', day(), ther)) await ok('therapy.setSession', { id: s.id, status: 'done', notes: 'ok' }, ther);
-  assert.equal((await ok('therapy.plans', {}, rec)).length, 0, 'plan completed');
-
-  // billing
-  assert.equal((await call('invoices.create', { patient_id: p.id, items: [] }, rec)).status, 400);
-  const inv = await ok('invoices.create', { patient_id: p.id, discount: 50, items: [{ desc: 'Consultation', qty: 1, rate: 500 }, { desc: 'Yogaraja Guggulu', qty: 30, rate: 5 }] }, rec);
-  let { invoice } = await ok('invoices.get', { id: inv.id }, rec);
-  assert.equal(Number(invoice.total), 600);
-  assert.equal((await call('invoices.pay', { id: inv.id, amount: 700, mode: 'cash' }, rec)).status, 400, 'overpay blocked');
-  await ok('invoices.pay', { id: inv.id, amount: 200, mode: 'upi' }, rec);
-  await ok('invoices.pay', { id: inv.id, amount: 400, mode: 'cash' }, rec);
-  ({ invoice } = await ok('invoices.get', { id: inv.id }, rec));
-  assert.equal(invoice.status, 'paid');
-  assert.equal((await call('invoices.void', { id: inv.id }, admin)).status, 400, 'paid invoice cannot be voided');
 
   const dash = await ok('dashboard', day(), admin);
-  assert.equal(Number(dash.collected), 600);
-  assert.ok((await ok('audit.list', {}, admin)).length > 15);
+  assert.equal(dash.new_patients, 1);
+  assert.ok((await ok('audit.list', {}, admin)).length > 8);
   assert.equal((await call('audit.list', {}, rec)).status, 403);
   // admin cannot lock themselves out
   const me = await ok('auth.me', {}, admin);
