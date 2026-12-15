@@ -46,7 +46,7 @@ function toast(msg, bad) {
 function field(name, label, type = 'text', o = {}) {
   const v = o.value ?? '';
   const req = o.required ? ' required' : '';
-  const extra = `${o.step ? ` step="${o.step}"` : ''}${o.min != null ? ` min="${o.min}"` : ''}${o.list ? ` list="${o.list}"` : ''}${o.disabled ? ' disabled' : ''}`;
+  const extra = `${o.step ? ` step="${o.step}"` : ''}${o.min != null ? ` min="${o.min}"` : ''}${o.auto ? ` autocomplete="${o.auto}"` : ''}${o.disabled ? ' disabled' : ''}`;
   if (type === 'checkbox')
     return `<label class="check${o.full ? ' full' : ''}"><input type="checkbox" name="${name}"${v ? ' checked' : ''}${req}${extra}> <span>${esc(label)}</span></label>`;
   let input;
@@ -75,7 +75,14 @@ function bindSubmit(form, fn) {
     e.preventDefault();
     const btns = $$('button', form);
     btns.forEach(b => (b.disabled = true));
-    try { await fn(formData(form), e.submitter); } catch (err) { toast(err.message, true); }
+    let box = $('.form-error', form);
+    if (box) box.remove();
+    try { await fn(formData(form), e.submitter); }
+    catch (err) {
+      box = Object.assign(document.createElement('div'), { className: 'form-error', role: 'alert', textContent: err.message });
+      const actions = $$('.actions', form).pop();
+      actions ? actions.before(box) : form.append(box);
+    }
     finally { btns.forEach(b => (b.disabled = false)); }
   });
 }
@@ -108,7 +115,7 @@ function tabs(container, list, initial) {
   const body = $('.tab-body', container);
   const show = async k => {
     $$('.tabs button', container).forEach(b => b.classList.toggle('on', b.dataset.k === k));
-    body.innerHTML = '<p class="muted">Loading…</p>';
+    body.innerHTML = SKELETON;
     try { await list.find(t => t[0] === k)[2](body); } catch (e) { body.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
   $$('.tabs button', container).forEach(b => (b.onclick = () => show(b.dataset.k)));
@@ -118,7 +125,7 @@ function tabs(container, list, initial) {
 // Search-as-you-type patient chooser. Calls onPick(patient).
 function patientPicker(box, onPick, preset) {
   box.classList.add('pp');
-  box.innerHTML = `<input type="search" placeholder="Search name, phone or AAS ID…" autocomplete="off"><div class="pp-res"></div><div class="pp-sel"></div>`;
+  box.innerHTML = `<input type="search" placeholder="Search name, phone or AAS ID…" aria-label="Search patient by name, phone or AAS ID" autocomplete="off"><div class="pp-res" aria-live="polite"></div><div class="pp-sel"></div>`;
   const q = $('input', box), res = $('.pp-res', box), sel = $('.pp-sel', box);
   let timer, rows = [];
   const pick = p => {
@@ -142,13 +149,25 @@ function patientPicker(box, onPick, preset) {
 }
 
 // ---------- boot, shell, router ----------
+// Lucide-style stroke icons (24px grid), decorative: the link text names them.
+const svg = (d, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  dashboard: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  patients: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  appointments: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>',
+  opd: '<path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/>',
+  admin: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+};
 const NAV = [
   ['dashboard', 'Today', null],
   ['patients', 'Patients', null],
   ['appointments', 'Appointments', ['receptionist', 'doctor']],
-  ['opd', 'OPD Workspace', ['doctor']],
+  ['opd', 'OPD', ['doctor']],
   ['admin', 'Admin', []],
 ];
+const SKELETON = '<div aria-busy="true" aria-label="Loading"><div class="skeleton h"></div><div class="skeleton"></div><div class="skeleton w"></div><div class="skeleton"></div></div>';
+const LOGO = `<span class="brand-mark">${svg(ICON.leaf, 22)}</span>`;
 
 async function boot() {
   try { ME = await api('auth.me'); } catch { ME = null; }
@@ -156,30 +175,34 @@ async function boot() {
     const { needsSetup } = await api('setup.status');
     return needsSetup ? setupView() : loginView();
   }
-  $('#app').innerHTML = `<div class="shell">
+  $('#app').innerHTML = `<button type="button" class="skip">Skip to main content</button><div class="shell">
     <aside class="side no-print">
-      <div class="brand">AAS <b>Ayurveda</b></div>
+      <div class="brand">${LOGO}<span>AAS <b>Ayurveda</b></span></div>
       <div class="branch">${esc(ME.branch_name)}</div>
-      <nav class="nav">${NAV.filter(n => !n[2] || can(...n[2])).map(([k, l]) => `<a href="#/${k}" data-k="${k}">${esc(l)}</a>`).join('')}</nav>
-      <div class="me"><a href="#/account">${esc(ME.name)}</a> · <span class="muted">${esc(ME.role)}</span><br><button type="button" id="logout">Log out</button></div>
+      <nav class="nav" aria-label="Main">${NAV.filter(n => !n[2] || can(...n[2])).map(([k, l]) => `<a href="#/${k}" data-k="${k}">${svg(ICON[k])}<span>${esc(l)}</span></a>`).join('')}</nav>
+      <div class="me"><a href="#/account" title="My account">${esc(ME.name)}</a><span class="role">${esc(ME.role)}</span><button type="button" id="logout">Log out</button></div>
     </aside>
-    <main id="view"></main></div>`;
+    <main id="view" tabindex="-1"></main></div>`;
+  $('.skip').onclick = () => $('#view').focus();
   $('#logout').onclick = async () => { await api('auth.logout'); ME = null; location.hash = ''; boot(); };
-  route();
+  route(true);
 }
 
 window.addEventListener('hashchange', () => ME && route());
 
-async function route() {
+async function route(initial) {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
   const [name, id] = path.split('/');
   const params = Object.fromEntries(new URLSearchParams(qs || ''));
   const view = $('#view');
   const fn = ROUTES[name] || ROUTES.dashboard;
-  $$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.k === (name || 'dashboard') || (ROUTE_NAV[name] === a.dataset.k)));
-  view.innerHTML = '<p class="muted">Loading…</p>';
+  const current = ROUTES[name] ? (ROUTE_NAV[name] || name) : 'dashboard';
+  $$('.nav a').forEach(a => (a.dataset.k === current ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  view.innerHTML = SKELETON;
   window.scrollTo(0, 0);
-  try { await fn(view, id && decodeURIComponent(id), params); }
+  // Move focus to the new page so keyboard and screen-reader users land on it.
+  if (!initial) view.focus({ preventScroll: true });
+  try { await fn(view, id && decodeURIComponent(id), params); document.title = `${$('h1', view)?.textContent || 'AAS'} · AAS Ayurveda`; }
   catch (e) {
     if (e.status === 401) return boot();
     view.innerHTML = `<div class="error">${esc(e.message)}</div>`;
@@ -187,20 +210,20 @@ async function route() {
 }
 
 function loginView() {
-  $('#app').innerHTML = `<div class="auth"><div class="logo">AAS <b>Ayurveda</b></div>
-    <form class="card"><h2>Staff login</h2>
-      <div class="grid">${field('username', 'Username', 'text', { required: true, full: true })}${field('password', 'Password', 'password', { required: true, full: true })}</div>
-      <div class="actions"><button class="primary">Log in</button></div></form></div>`;
+  $('#app').innerHTML = `<main class="auth"><div class="logo">${LOGO}<span>AAS <b>Ayurveda</b></span></div>
+    <form class="card"><h1>Staff login</h1>
+      <div class="grid">${field('username', 'Username', 'text', { required: true, full: true, auto: 'username' })}${field('password', 'Password', 'password', { required: true, full: true, auto: 'current-password' })}</div>
+      <div class="actions"><button class="primary">Log in</button></div></form></main>`;
   bindSubmit($('form'), async d => { await api('auth.login', d); boot(); });
 }
 
 function setupView() {
-  $('#app').innerHTML = `<div class="auth"><div class="logo">AAS <b>Ayurveda</b></div>
-    <form class="card"><h2>Create admin login</h2><p class="muted small">First-time setup. This screen disappears once done.</p>
+  $('#app').innerHTML = `<main class="auth"><div class="logo">${LOGO}<span>AAS <b>Ayurveda</b></span></div>
+    <form class="card"><h1>Create admin login</h1><p class="muted small">First-time setup. This screen disappears once done.</p>
       <div class="grid">
-        ${field('username', 'Username', 'text', { required: true, full: true })}
-        ${field('password', 'Password', 'password', { required: true, full: true })}
-      </div><div class="actions"><button class="primary">Create</button></div></form></div>`;
+        ${field('username', 'Username', 'text', { required: true, full: true, auto: 'username' })}
+        ${field('password', 'Password', 'password', { required: true, full: true, auto: 'new-password' })}
+      </div><div class="actions"><button class="primary">Create</button></div></form></main>`;
   bindSubmit($('form'), async d => {
     await api('setup.init', d);
     await api('auth.login', { username: d.username, password: d.password });
@@ -219,16 +242,22 @@ async function dashboard(view) {
     can('receptionist', 'doctor') && '<a class="btn primary" href="#/patient-new">Register patient</a>',
     can('receptionist', 'doctor') && '<a class="btn" href="#/appointments?book=1">Book appointment</a>',
     can('doctor') && '<a class="btn" href="#/opd">Open OPD workspace</a>',
-  ].filter(Boolean).join(' ');
+  ].filter(Boolean).join('');
+  const appts = can('receptionist', 'doctor') ? await api('appointments.list', dayRange(today())) : [];
   view.innerHTML = `<div class="bar"><h1>Namaste, ${esc(ME.name.split(' ')[0])}</h1><span class="muted">${esc(fmtDate(today()))}</span></div>
-    <div class="tiles">${tiles.join('')}</div><div class="bar">${quick}</div>`;
+    <div class="tiles">${tiles.join('')}</div><div class="quick">${quick}</div>
+    ${can('receptionist', 'doctor') ? `<div class="section-title"><h2>Today's appointments</h2><a href="#/${can('doctor') ? 'opd' : 'appointments'}">${can('doctor') ? 'Open OPD queue' : 'Manage'} →</a></div>
+    ${table(['Time', 'Patient', 'Doctor', 'Reason', 'Status'], appts.map(a =>
+      `<tr class="link" data-h="#/patient/${esc(a.patient_id)}"><td><b>${esc(fmtTime(a.starts_at))}</b></td><td>${esc(fullName(a))} <span class="muted small">${esc(a.patient_code)}</span></td>
+       <td>${esc(a.doctor || 'Any')}</td><td>${esc(a.reason)}</td><td>${badge(a.status)}</td></tr>`), 'No appointments booked for today.')}` : ''}`;
+  linkRows(view);
 }
 
 // ---------- patients ----------
 async function patients(view) {
   view.innerHTML = `<div class="bar"><h1>Patients</h1>${can('receptionist', 'doctor') ? '<a class="btn primary" href="#/patient-new">Register patient</a>' : ''}</div>
-    <div class="bar"><input type="search" id="q" placeholder="Search name, phone or AAS ID…" class="grow">
-    <select id="st"><option value="active">Active</option><option value="inactive">Inactive</option><option value="archived">Archived</option><option value="all">All</option></select></div>
+    <div class="bar"><input type="search" id="q" placeholder="Search name, phone or AAS ID…" aria-label="Search patients" class="grow">
+    <select id="st" aria-label="Patient status"><option value="active">Active</option><option value="inactive">Inactive</option><option value="archived">Archived</option><option value="all">All</option></select></div>
     <div id="list"></div>`;
   const load = async () => {
     const rows = await api('patients.search', { q: $('#q').value, status: $('#st').value });
@@ -328,7 +357,7 @@ async function appointments(view, _id, params) {
   const doctors = (await api('staff.options')).filter(s => s.role === 'doctor');
   const docOpts = [['', 'Any doctor'], ...doctors.map(d => [d.id, d.name])];
   view.innerHTML = `<div class="bar"><h1>Appointments</h1>
-      <input type="date" id="day" value="${esc(params.day || today())}"><select id="doc">${docOpts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>
+      <input type="date" id="day" aria-label="Day" value="${esc(params.day || today())}"><select id="doc" aria-label="Doctor">${docOpts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>
       ${can('receptionist', 'doctor') ? '<button class="primary" id="book">Book appointment</button>' : ''}</div><div id="list"></div>`;
   const load = async () => {
     const rows = await api('appointments.list', { ...dayRange($('#day').value), doctor_id: $('#doc').value });
@@ -434,7 +463,7 @@ async function consult(view, id) {
       <td><input name="anupana" value="${esc(r.anupana)}" placeholder="warm water"${dis}></td>
       <td><input name="duration_days" type="number" min="0" value="${esc(r.duration_days)}"${dis}></td>
       <td><input name="instructions" value="${esc(r.instructions)}"${dis}></td>
-      <td class="no-print">${ro ? '' : '<button type="button" class="sm danger" data-del>✕</button>'}</td></tr>`;
+      <td class="no-print">${ro ? '' : '<button type="button" class="sm danger icon" data-del aria-label="Remove this medicine">✕</button>'}</td></tr>`;
 
   view.innerHTML = `<div class="bar"><h1>Consultation</h1>${badge(c.status)}<span class="muted">${esc(fmtDT(c.created_at))} · Dr ${esc(c.doctor)}</span>
       <button type="button" id="print">Print</button></div>
@@ -551,5 +580,11 @@ const ROUTES = {
   appointments, opd, consult, admin, account,
 };
 const ROUTE_NAV = { 'patient-new': 'patients', 'patient-edit': 'patients', patient: 'patients', consult: 'opd' };
+
+new MutationObserver(() => $$('.tbl-wrap tbody tr:not([data-l])').forEach(tr => {
+  tr.dataset.l = 1;
+  const heads = $$('thead th', tr.closest('table')).map(th => th.textContent.trim());
+  [...tr.children].forEach((td, i) => heads[i] && td.setAttribute('data-label', heads[i]));
+})).observe(document.body, { childList: true, subtree: true });
 
 boot().catch(e => { $('#app').innerHTML = `<div class="auth"><div class="error">${esc(e.message)}</div></div>`; });
