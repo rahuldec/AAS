@@ -11,7 +11,7 @@ One Vercel project serves both halves:
 ## Deploy on Vercel (one time)
 
 1. **Import the repo:** vercel.com → Add New → Project → import `rahuldec/AAS`. Keep the default settings and click Deploy. The first deploy will show "DATABASE_URL is not set"; that's expected.
-2. **Add a database:** Project → Storage → Create Database → **Neon** (Postgres) → choose the Mumbai region (`ap-south-1`) → connect it to the project. Vercel adds `DATABASE_URL` for you.
+2. **Add a database:** Project → Storage → Create Database → **Neon** (Postgres) → choose **Singapore** (`ap-southeast-1`), the closest Neon region to India (the app runs in Singapore too, set in `vercel.json`) → connect it to the project. Vercel adds `DATABASE_URL` for you.
 3. **Add the session secret:** Project → Settings → Environment Variables → add `SESSION_SECRET` with a random string of 32+ characters. One way to make one: `openssl rand -hex 32`.
 4. **Redeploy:** Deployments → ⋯ → Redeploy.
 5. **Open the site:** the first visit shows **First-time setup**. Enter the clinic name and your admin email and password. The tables are created automatically.
