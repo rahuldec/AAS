@@ -1,4 +1,4 @@
-/* AAS Ayurveda — theme matches the KPI app (rahuldec/kpi): Apple-style neutrals, orange accent, pill buttons.
+/* AAS Ayurveda — KPI-app layout (rahuldec/kpi) in the clinic logo's colours: green #3E5642 + sun yellow #FCC40C.
    Layer 1: primitive scales (space, type, radius). Layer 2: semantic colours.
    Components below use only var(--…); raw px stay only in media queries (CSS cannot use vars there). */
 :root {
@@ -25,15 +25,15 @@
   --shadow-2: 0 1px 3px rgb(0 0 0 / .04), 0 12px 40px rgb(0 0 0 / .12);
   --duration: .15s;
 
-  /* semantic colours — from the KPI app's palette */
-  --brand: #ec6724;            /* KPI logo orange: indicator bar, focus ring (not for text) */
-  --primary: #c4501a;          /* KPI brand-dark: buttons, links — 4.7:1 with white */
-  --primary-strong: #a3411a;
-  --primary-soft: #fdf0e8;     /* KPI brand-soft: selected item */
+  /* semantic colours — from the Aas Ayurveda logo */
+  --brand: #fcc40c;            /* logo sun yellow: selection bar, highlights (1.6:1 on white — never for text) */
+  --primary: #3e5642;          /* logo green: buttons, links — 7.6:1 with white */
+  --primary-strong: #2f4232;
+  --primary-soft: #eaf0e9;     /* selected item */
   --on-primary: #ffffff;
-  --accent: #821d13;           /* KPI wordmark maroon: patient codes */
-  --accent-soft: #fbedeb;
-  --warn: #8a6408; --warn-soft: #fbf3dc;
+  --accent: #7a5800;           /* deep sun gold for text: patient codes — 6.0:1 on its soft */
+  --accent-soft: #fff6d6;
+  --warn: #7a5800; --warn-soft: #fff6d6;
   --ok: #2e7d32; --ok-soft: #e8f3e9;
   --bg: #f5f5f7;
   --surface: #ffffff;
@@ -44,7 +44,7 @@
   --border-strong: #d2d2d7;
   --info: #2a5a80; --info-soft: #e3edf6;
   --danger: #a82a1c; --danger-soft: #fbedeb; --danger-border: #ebc3bd;
-  --ring: #ec6724; --ring-soft: rgb(236 103 36 / .3);
+  --ring: #3e5642; --ring-soft: rgb(62 86 66 / .3);
   --placeholder: #86868b;
   --scrim: rgb(0 0 0 / .4);
   --nav-text: #6e6e73;
@@ -81,7 +81,7 @@ button, .btn, a, input, select, textarea, tr.link td { transition: background-co
 .nav a:hover { color: var(--text); }
 .nav a[aria-current="page"] { background: var(--primary-soft); color: var(--text); font-weight: var(--font-weight-semibold); }
 .nav a[aria-current="page"]::before { content: ""; position: absolute; left: 0; top: var(--space-1-5); bottom: var(--space-1-5); width: var(--indicator-width); background: var(--brand); border-radius: 0 var(--indicator-width) var(--indicator-width) 0; }
-.nav a[aria-current="page"] svg { color: var(--brand); }
+.nav a[aria-current="page"] svg { color: var(--primary); }
 .nav svg { flex: none; }
 .me { margin-top: auto; font-size: var(--font-size-sm); padding: var(--space-3) var(--space-2) 0; border-top: var(--border-width) solid var(--border);
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
@@ -128,7 +128,7 @@ main:focus { outline: none; }
   text-decoration: none; color: inherit; display: block; box-shadow: var(--shadow-1); }
 .tile:hover { border-color: var(--primary); }
 .tile .n { font-size: var(--font-size-3xl); font-weight: var(--font-weight-bold); color: var(--text); letter-spacing: var(--letter-spacing-head); font-variant-numeric: tabular-nums; line-height: var(--line-height-tight); }
-.tile.warn .n { color: var(--primary); }
+.tile.warn .n { color: var(--accent); }
 .tile .l { color: var(--text-muted); font-size: var(--font-size-sm); }
 @media (max-width: 820px) { .tiles { grid-template-columns: repeat(2, 1fr); } .tile .n { font-size: var(--font-size-2xl); } }
 .quick { display: flex; flex-wrap: wrap; gap: var(--space-2-5); }
