@@ -23,20 +23,20 @@ async function ok(op, args, cookie) {
   assert.equal(r.status, 200, `${op} → ${r.status} ${JSON.stringify(r.body)}`);
   return r.body;
 }
-const login = async (email, password = 'password123') => (await call('auth.login', { email, password })).cookie;
+const login = async (username, password = '1234') => (await call('auth.login', { username, password })).cookie;
 const day = () => ({ from: new Date(Date.now() - 864e5).toISOString(), to: new Date(Date.now() + 864e5).toISOString() });
 
 test('full clinic flow', async () => {
   assert.equal((await ok('setup.status')).needsSetup, true, 'database must be empty');
-  await ok('setup.init', { branch_name: 'Main', name: 'Admin', email: 'admin@aas.test', password: 'password123' });
-  assert.equal((await call('setup.init', { branch_name: 'X', name: 'X', email: 'x@aas.test', password: 'password123' })).status, 403);
-  assert.equal((await call('auth.login', { email: 'admin@aas.test', password: 'wrong-pass' })).status, 401);
-  const admin = await login('admin@aas.test');
+  await ok('setup.init', { username: 'Admin', password: '1234' });
+  assert.equal((await call('setup.init', { username: 'x', password: 'x' })).status, 403);
+  assert.equal((await call('auth.login', { username: 'admin', password: 'wrong' })).status, 401);
+  const admin = await login('admin');
   assert.equal((await call('patients.search', {})).status, 401, 'no cookie → 401');
 
   for (const role of ['receptionist', 'doctor', 'therapist', 'pharmacist'])
-    await ok('staff.save', { name: role, email: `${role}@aas.test`, role, password: 'password123' }, admin);
-  const [rec, doc, ther, pharm] = await Promise.all(['receptionist', 'doctor', 'therapist', 'pharmacist'].map(r => login(`${r}@aas.test`)));
+    await ok('staff.save', { name: role, username: role, role, password: '1234' }, admin);
+  const [rec, doc, ther, pharm] = await Promise.all(['receptionist', 'doctor', 'therapist', 'pharmacist'].map(r => login(r)));
   const staff = await ok('staff.options', {}, rec);
   const therapist = staff.find(s => s.role === 'therapist');
 

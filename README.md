@@ -14,8 +14,8 @@ One Vercel project serves both halves:
 2. **Add a database:** Project → Storage → Create Database → **Neon** (Postgres) → choose **Singapore** (`ap-southeast-1`), the closest Neon region to India (the app runs in Singapore too, set in `vercel.json`) → connect it to the project. Vercel adds `DATABASE_URL` for you.
 3. **Add the session secret:** Project → Settings → Environment Variables → add `SESSION_SECRET` with a random string of 32+ characters. One way to make one: `openssl rand -hex 32`.
 4. **Redeploy:** Deployments → ⋯ → Redeploy.
-5. **Open the site:** the first visit shows **First-time setup**. Enter the clinic name and your admin email and password. The tables are created automatically.
-6. **Add staff:** Admin → Staff (receptionists, doctors, therapists, pharmacists). Then Pharmacy → Medicine stock to add the medicine list. Then Admin → Therapy catalog to set prices (15 Panchakarma and allied therapies are pre-loaded).
+5. **Open the site:** the first visit asks for an admin **username and password**. The tables are created automatically.
+6. **Add staff:** Admin → Staff (name, username, password, role). Then Pharmacy → Medicine stock to add the medicine list. Then Admin → Therapy catalog to set prices (15 Panchakarma and allied therapies are pre-loaded).
 
 After this, every `git push` to `main` deploys automatically.
 

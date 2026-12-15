@@ -193,26 +193,21 @@ async function route() {
 function loginView() {
   $('#app').innerHTML = `<div class="auth"><div class="logo">AAS <b>Ayurveda</b></div>
     <form class="card"><h2>Staff login</h2>
-      <div class="grid">${field('email', 'Email', 'email', { required: true, full: true })}${field('password', 'Password', 'password', { required: true, full: true })}</div>
+      <div class="grid">${field('username', 'Username', 'text', { required: true, full: true })}${field('password', 'Password', 'password', { required: true, full: true })}</div>
       <div class="actions"><button class="primary">Log in</button></div></form></div>`;
   bindSubmit($('form'), async d => { await api('auth.login', d); boot(); });
 }
 
 function setupView() {
   $('#app').innerHTML = `<div class="auth"><div class="logo">AAS <b>Ayurveda</b></div>
-    <form class="card"><h2>First-time setup</h2><p class="muted small">Creates your clinic and the first administrator account. This screen disappears once done.</p>
+    <form class="card"><h2>Create admin login</h2><p class="muted small">First-time setup. This screen disappears once done.</p>
       <div class="grid">
-        ${field('branch_name', 'Clinic / branch name', 'text', { required: true, full: true, value: 'AAS Ayurveda – Main Clinic' })}
-        ${field('branch_code', 'Branch code', 'text', { value: 'MAIN' })}
-        ${field('branch_phone', 'Clinic phone', 'tel')}
-        ${field('branch_address', 'Clinic address', 'textarea', { full: true })}
-        ${field('name', 'Your name', 'text', { required: true, full: true })}
-        ${field('email', 'Your email (login)', 'email', { required: true, full: true })}
-        ${field('password', 'Password (8+ characters)', 'password', { required: true, full: true })}
-      </div><div class="actions"><button class="primary">Create clinic</button></div></form></div>`;
+        ${field('username', 'Username', 'text', { required: true, full: true })}
+        ${field('password', 'Password', 'password', { required: true, full: true })}
+      </div><div class="actions"><button class="primary">Create</button></div></form></div>`;
   bindSubmit($('form'), async d => {
     await api('setup.init', d);
-    await api('auth.login', { email: d.email, password: d.password });
+    await api('auth.login', { username: d.username, password: d.password });
     boot();
   });
 }
@@ -736,16 +731,17 @@ async function admin(view) {
   tabs($('#t'), [
     ['staff', 'Staff', async b => {
       const [staff, branches] = await Promise.all([api('staff.list'), api('branches.list')]);
-      b.innerHTML = '<div class="bar"><button class="primary" id="add">Add staff</button></div>' + table(['Name', 'Email', 'Role', 'Branch', 'Status', ''], staff.map(s =>
-        `<tr><td><b>${esc(s.name)}</b><div class="muted small">${esc(s.phone)}</div></td><td>${esc(s.email)}</td><td>${esc(s.role)}</td><td>${esc(s.branch_name)}</td><td>${badge(s.active ? 'active' : 'inactive')}</td>
+      const multi = branches.length > 1;
+      b.innerHTML = '<div class="bar"><button class="primary" id="add">Add staff</button></div>' + table(['Name', 'Username', 'Role', ...(multi ? ['Branch'] : []), 'Status', ''], staff.map(s =>
+        `<tr><td><b>${esc(s.name)}</b><div class="muted small">${esc(s.phone)}</div></td><td>${esc(s.username)}</td><td>${esc(s.role)}</td>${multi ? `<td>${esc(s.branch_name)}</td>` : ''}<td>${badge(s.active ? 'active' : 'inactive')}</td>
          <td><button class="sm" data-edit="${s.id}">Edit</button></td></tr>`));
       const edit = s => modal(s.id ? 'Edit staff' : 'Add staff', `<div class="grid">
           ${field('name', 'Full name', 'text', { required: true, value: s.name, full: true })}
-          ${field('email', 'Email (login)', 'email', { required: true, value: s.email })}
+          ${field('username', 'Username', 'text', { required: true, value: s.username })}
           ${field('phone', 'Phone', 'tel', { value: s.phone })}
           ${field('role', 'Role', 'select', { value: s.role || 'receptionist', options: ROLE_OPTS })}
-          ${field('branch_id', 'Branch', 'select', { value: s.branch_id || ME.branch_id, options: branches.map(x => [x.id, x.name]) })}
-          ${field('password', s.id ? 'New password (leave blank to keep)' : 'Password (8+ characters)', 'password', { required: !s.id })}
+          ${multi ? field('branch_id', 'Branch', 'select', { value: s.branch_id || ME.branch_id, options: branches.map(x => [x.id, x.name]) }) : ''}
+          ${field('password', s.id ? 'New password (leave blank to keep)' : 'Password', 'password', { required: !s.id })}
           ${s.id ? field('active', 'Active (can log in)', 'checkbox', { value: s.active }) : ''}</div>`,
         async f => { if (!f.password) delete f.password; await api('staff.save', { ...f, id: s.id }); toast('Saved'); route(); });
       $('#add').onclick = () => edit({});
@@ -789,9 +785,9 @@ async function admin(view) {
 }
 
 async function account(view) {
-  view.innerHTML = `<div class="bar"><h1>My account</h1></div><div class="card"><dl class="kv"><dt>Name</dt><dd>${esc(ME.name)}</dd><dt>Email</dt><dd>${esc(ME.email)}</dd>
+  view.innerHTML = `<div class="bar"><h1>My account</h1></div><div class="card"><dl class="kv"><dt>Name</dt><dd>${esc(ME.name)}</dd><dt>Username</dt><dd>${esc(ME.username)}</dd>
     <dt>Role</dt><dd>${esc(ME.role)}</dd><dt>Branch</dt><dd>${esc(ME.branch_name)}</dd></dl></div>
-    <form class="card"><h3>Change password</h3><div class="grid">${field('current', 'Current password', 'password', { required: true })}${field('password', 'New password (8+)', 'password', { required: true })}</div>
+    <form class="card"><h3>Change password</h3><div class="grid">${field('current', 'Current password', 'password', { required: true })}${field('password', 'New password', 'password', { required: true })}</div>
     <div class="actions"><button class="primary">Change password</button></div></form>`;
   bindSubmit($('form', view), async f => { await api('auth.changePassword', f); toast('Password changed'); $('form', view).reset(); });
 }
