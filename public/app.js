@@ -166,7 +166,7 @@ const NAV = [
   ['admin', 'Admin', []],
 ];
 const SKELETON = '<div aria-busy="true" aria-label="Loading"><div class="skeleton h"></div><div class="skeleton"></div><div class="skeleton w"></div><div class="skeleton"></div></div>';
-const LOGO = '<img src="/img/logo-deep.png" alt="Aas Ayurveda — healing with panchkarma" width="640" height="219">';
+const LOGO = '<img src="/img/logo.png" alt="Aas Ayurveda — healing with panchkarma" width="720" height="247">';
 
 async function boot() {
   try { ME = await api('auth.me'); } catch { ME = null; }
