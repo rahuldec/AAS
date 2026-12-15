@@ -40,7 +40,9 @@ test('full clinic flow', async () => {
   const [rec, doc] = await Promise.all(['receptionist', 'doctor'].map(r => login(r)));
 
   // reception registers + books
-  assert.equal((await call('patients.create', { first_name: 'Asha', phone: '9800000001' }, rec)).status, 400, 'privacy ack required');
+  const blank = await ok('patients.create', {}, rec); // every field optional
+  assert.match(blank.patient_code, /^AAS-/);
+  await ok('appointments.create', { patient_id: blank.id }, rec); // time defaults to now
   const p = await ok('patients.create', { first_name: 'Asha', last_name: 'Verma', phone: '9800000001', privacy_ack: true, gender: 'female', dob: '1990-04-12' }, rec);
   assert.match(p.patient_code, /^AAS-\d+$/);
   assert.equal((await call('patients.create', { first_name: 'asha', phone: '9800000001', privacy_ack: true }, rec)).status, 409, 'duplicate warning');
@@ -54,13 +56,12 @@ test('full clinic flow', async () => {
 
   // doctor consults
   const q = await ok('opd.queue', day(), doc);
-  assert.equal(q.queue.length, 1);
+  assert.equal(q.queue.length, 2); // Asha + the blank walk-in
   const c = await ok('consult.start', { patient_id: p.id, appointment_id: appt.id }, doc);
   assert.equal((await ok('consult.start', { patient_id: p.id, appointment_id: appt.id }, doc)).id, c.id, 'idempotent');
   const base = { id: c.id, chief_complaint: 'Knee pain', assessment: { 'prakriti.type': 'Vata-Pitta', 'agni.type': 'Mandagni' },
     rx: [{ medicine_name: 'Yogaraja Guggulu', dose: '2 tab', frequency: 'BD – twice daily', duration_days: 15 }] };
   await ok('consult.save', base, doc);
-  assert.equal((await call('consult.save', { ...base, finalize: true }, doc)).status, 400, 'diagnosis required');
   await ok('consult.save', { ...base, diagnosis: 'Sandhigata Vata', finalize: true }, doc);
   assert.equal((await call('consult.save', { ...base, diagnosis: 'x' }, doc)).status, 400, 'final is locked');
   const got = await ok('consult.get', { id: c.id }, doc);
@@ -80,7 +81,7 @@ test('full clinic flow', async () => {
 
 
   const dash = await ok('dashboard', day(), admin);
-  assert.equal(dash.new_patients, 1);
+  assert.equal(dash.new_patients, 2);
   assert.ok((await ok('audit.list', {}, admin)).length > 8);
   assert.equal((await call('audit.list', {}, rec)).status, 403);
   // admin cannot lock themselves out

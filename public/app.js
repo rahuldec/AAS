@@ -15,7 +15,7 @@ const ymd = v => (v ? String(v).slice(0, 10) : '');
 const fmtDate = v => (v ? new Date(String(v).length === 10 ? v + 'T00:00:00' : v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 const fmtTime = v => (v ? new Date(v).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '');
 const fmtDT = v => (v ? `${fmtDate(v)} ${fmtTime(v)}` : '');
-const fullName = p => `${p.first_name || ''} ${p.last_name || ''}`.trim();
+const fullName = p => `${p.first_name || ''} ${p.last_name || ''}`.trim() || 'Unnamed patient';
 const badge = s => `<span class="badge b-${esc(s)}">${esc(String(s).replace('_', ' '))}</span>`;
 function age(dob) {
   if (!dob) return '';
@@ -276,14 +276,14 @@ async function patientForm(view, id) {
   view.innerHTML = `<div class="bar"><h1>${id ? 'Edit patient' : 'Register patient'}</h1>${id ? `<span class="code">${esc(p.patient_code)}</span>` : ''}</div>
   <form>
     <fieldset><legend>Personal details</legend><div class="grid">
-      ${field('first_name', 'First name', 'text', { required: true, value: p.first_name })}
+      ${field('first_name', 'First name', 'text', { value: p.first_name })}
       ${field('last_name', 'Last name', 'text', { value: p.last_name })}
       ${field('dob', 'Date of birth', 'date', { value: ymd(p.dob) })}
       ${field('gender', 'Gender', 'select', { value: p.gender, options: [['', '—'], ['female', 'Female'], ['male', 'Male'], ['other', 'Other']] })}
       ${id ? field('status', 'Status', 'select', { value: p.status, options: [['active', 'Active'], ['inactive', 'Inactive'], ['archived', 'Archived']] }) : ''}
     </div></fieldset>
     <fieldset><legend>Contact & address</legend><div class="grid">
-      ${field('phone', 'Mobile', 'tel', { required: true, value: p.phone })}
+      ${field('phone', 'Mobile', 'tel', { value: p.phone })}
       ${field('email', 'Email', 'email', { value: p.email })}
       ${field('address_line', 'Address', 'text', { value: p.address_line, full: true })}
       ${field('city', 'City', 'text', { value: p.city })}
@@ -296,7 +296,7 @@ async function patientForm(view, id) {
       ${field('emergency_phone', 'Phone', 'tel', { value: p.emergency_phone })}
     </div></fieldset>
     <fieldset><legend>Consent</legend><div class="grid">
-      ${field('privacy_ack', 'Patient has read and accepted the privacy notice (required)', 'checkbox', { value: p.privacy_ack, full: true, required: !id })}
+      ${field('privacy_ack', 'Patient has read and accepted the privacy notice', 'checkbox', { value: p.privacy_ack, full: true })}
       ${field('consent_comm', 'Patient agrees to receive SMS / WhatsApp / email reminders', 'checkbox', { value: p.consent_comm, full: true })}
     </div></fieldset>
     <div class="actions"><a class="btn" href="${id ? '#/patient/' + esc(id) : '#/patients'}">Cancel</a><button class="primary">${id ? 'Save changes' : 'Register patient'}</button></div>
@@ -382,14 +382,14 @@ async function appointments(view, _id, params) {
     const d = modal('Book appointment', `<div class="grid">
         <div class="fld full"><span>Patient *</span><div id="pp"></div></div>
         ${field('doctor_id', 'Doctor', 'select', { options: [['', 'Any available'], ...doctors.map(x => [x.id, x.name])], value: ME.role === 'doctor' ? ME.id : '' })}
-        ${field('starts_at', 'Date & time', 'datetime-local', { required: true, value: localDT() })}
+        ${field('starts_at', 'Date & time', 'datetime-local', { value: localDT() })}
         ${field('reason', 'Reason / complaint', 'text', { full: true })}
         ${field('walk_in', 'Walk-in: patient is here now (mark arrived)', 'checkbox', { full: true })}</div>`,
     async f => {
       if (!patient) throw new Error('Choose a patient');
-      await api('appointments.create', { ...f, patient_id: patient.id, starts_at: new Date(f.starts_at).toISOString() });
+      await api('appointments.create', { ...f, patient_id: patient.id, starts_at: f.starts_at ? new Date(f.starts_at).toISOString() : undefined });
       toast('Appointment booked');
-      $('#day').value = f.starts_at.slice(0, 10);
+      if (f.starts_at) $('#day').value = f.starts_at.slice(0, 10);
       load();
     }, 'Book');
     patientPicker($('#pp', d), p => (patient = p), preset);
@@ -533,7 +533,7 @@ async function admin(view) {
         `<tr><td><b>${esc(s.name)}</b><div class="muted small">${esc(s.phone)}</div></td><td>${esc(s.username)}</td><td>${esc(s.role)}</td>${multi ? `<td>${esc(s.branch_name)}</td>` : ''}<td>${badge(s.active ? 'active' : 'inactive')}</td>
          <td><button class="sm" data-edit="${s.id}">Edit</button></td></tr>`));
       const edit = s => modal(s.id ? 'Edit staff' : 'Add staff', `<div class="grid">
-          ${field('name', 'Full name', 'text', { required: true, value: s.name, full: true })}
+          ${field('name', 'Full name', 'text', { value: s.name, full: true })}
           ${field('username', 'Username', 'text', { required: true, value: s.username })}
           ${field('phone', 'Phone', 'tel', { value: s.phone })}
           ${field('role', 'Role', 'select', { value: s.role || 'receptionist', options: ROLE_OPTS })}
