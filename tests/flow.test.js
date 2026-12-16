@@ -97,6 +97,14 @@ test('full clinic flow', async () => {
 
   // search finds a patient with no name/phone; delete is admin-only and takes their records with it
   assert.ok((await ok('patients.search', { q: blank.patient_code }, rec)).some(x => x.id === blank.id));
+  // the demo bug: a patient with no phone/name must show in the default list and every day list
+  assert.ok((await ok('patients.search', {}, rec)).some(x => x.id === blank.id), 'default list shows blank patient');
+  assert.ok((await ok('appointments.list', day(), rec)).some(x => x.patient_id === blank.id), 'appointments list shows blank patient');
+  assert.ok((await ok('opd.queue', day(), doc)).queue.some(x => x.patient_id === blank.id), 'OPD queue shows blank patient');
+  // clearing a member's name keeps the old one instead of crashing on NOT NULL
+  const recId = (await ok('auth.me', {}, rec)).id;
+  await ok('staff.save', { id: recId, name: '' }, admin);
+  assert.equal((await ok('staff.list', {}, admin)).find(s => s.id === recId).name, 'receptionist');
   assert.equal((await call('patients.delete', { id: blank.id }, rec)).status, 403);
   assert.deepEqual(await ok('patients.delete', { id: blank.id }, admin), { consultations: 1, appointments: 1 });
   assert.equal((await call('patients.profile', { id: blank.id }, rec)).status, 404);

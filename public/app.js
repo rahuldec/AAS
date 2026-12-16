@@ -18,6 +18,8 @@ const fmtDT = v => (v ? `${fmtDate(v)} ${fmtTime(v)}` : '');
 const fullName = p => `${p.first_name || ''} ${p.last_name || ''}`.trim() || 'Unnamed patient';
 // wa.me needs the number with country code; bare 10-digit numbers are Indian.
 const waLink = (phone, text) => { const d = String(phone).replace(/\D/g, ''); return `https://wa.me/${d.length === 10 ? '91' + d : d}?text=${encodeURIComponent(text)}`; };
+// Join the bits that exist, so a missing phone doesn't leave a dangling ' · '.
+const dots = (...xs) => xs.filter(x => x != null && String(x).trim() !== '').join(' · ');
 const badge = s => `<span class="badge b-${esc(s)}">${esc(String(s).replace('_', ' '))}</span>`;
 function age(dob) {
   if (!dob) return '';
@@ -133,7 +135,7 @@ function patientPicker(box, onPick, preset) {
   let timer, rows = [];
   const pick = p => {
     q.hidden = true; res.innerHTML = '';
-    sel.innerHTML = `<span class="chip"><b>${esc(fullName(p))}</b> <span class="muted">${esc(p.patient_code)} · ${esc(p.phone)}</span><button type="button" class="sm">Change</button></span>`;
+    sel.innerHTML = `<span class="chip"><b>${esc(fullName(p))}</b> <span class="muted">${esc(dots(p.patient_code, p.phone))}</span><button type="button" class="sm">Change</button></span>`;
     $('button', sel).onclick = () => { sel.innerHTML = ''; q.hidden = false; q.value = ''; q.focus(); onPick(null); };
     onPick(p);
   };
@@ -143,7 +145,7 @@ function patientPicker(box, onPick, preset) {
       if (!q.value.trim()) { res.innerHTML = ''; return; }
       rows = await api('patients.search', { q: q.value });
       res.innerHTML = rows.length
-        ? rows.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(fullName(r))}</b> <span class="muted">${esc(r.patient_code)} · ${esc(r.phone)}</span></button>`).join('')
+        ? rows.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(fullName(r))}</b> <span class="muted">${esc(dots(r.patient_code, r.phone))}</span></button>`).join('')
         : '<div class="empty">No patient found</div>';
       $$('button', res).forEach(b => (b.onclick = () => pick(rows[b.dataset.i])));
     }, 250);
@@ -302,7 +304,7 @@ async function patients(view) {
     const edit = can('receptionist', 'doctor');
     $('#list').innerHTML = table(['ID', 'Name', 'Age / Sex', 'Phone', 'City', 'Status', ...(edit ? [''] : [])], rows.map(p =>
       `<tr class="link" data-id="${esc(p.id)}"><td class="nowrap"><b>${esc(p.patient_code)}</b></td><td>${esc(fullName(p))}</td><td>${esc(age(p.dob))} ${esc((p.gender || '')[0]?.toUpperCase() || '')}</td><td class="nowrap">${esc(p.phone)}</td><td>${esc(p.city)}</td><td>${badge(p.status)}</td>${edit ? `<td class="nowrap"><a class="btn" href="#/patient-edit/${esc(p.id)}">Edit</a>${can('admin') ? ` <button type="button" class="danger" data-del="${esc(p.id)}">Delete</button>` : ''}</td>` : ''}</tr>`),
-      'No patients match.');
+      'No patients match.') + (rows.length === 50 ? '<p class="muted small">Showing the 50 most recent. Search by name, phone or AAS ID to find older patients.</p>' : '');
     $$('tr.link', view).forEach(tr => (tr.onclick = e => { if (!e.target.closest('a, button')) location.hash = '#/patient/' + tr.dataset.id; }));
     $$('[data-del]', view).forEach(b => (b.onclick = act(async () => { if (await deletePatient(rows.find(p => p.id === b.dataset.del))) load(); })));
   };
@@ -413,7 +415,7 @@ async function appointments(view, _id, params) {
       if (can('receptionist') && ['booked', 'arrived'].includes(a.status)) btns.push(`<button class="sm" data-s="no_show" data-id="${a.id}">No-show</button><button class="sm danger" data-s="cancelled" data-id="${a.id}">Cancel</button>`);
       if (can('doctor') && ['booked', 'arrived', 'in_consult'].includes(a.status)) btns.push(`<button class="sm primary" data-start="${a.id}" data-p="${esc(a.patient_id)}">${a.consultation_id ? 'Continue' : 'Consult'}</button>`);
       if (can('doctor') && a.consultation_id && a.status === 'done') btns.push(`<a class="btn sm" href="#/consult/${a.consultation_id}">View</a>`);
-      return `<tr><td><b>${esc(fmtTime(a.starts_at))}</b></td><td><a href="#/patient/${esc(a.patient_id)}">${esc(fullName(a))}</a><div class="muted small">${esc(a.patient_code)} · ${esc(a.phone)}</div></td>
+      return `<tr><td><b>${esc(fmtTime(a.starts_at))}</b></td><td><a href="#/patient/${esc(a.patient_id)}">${esc(fullName(a))}</a><div class="muted small">${esc(dots(a.patient_code, a.phone))}</div></td>
         <td>${esc(a.doctor || 'Any')}</td><td>${esc(a.reason)}</td><td>${badge(a.status)}</td><td><div class="row-actions">${btns.join('')}</div></td></tr>`;
     }), 'No appointments on this day.');
     $$('[data-s]', view).forEach(b => (b.onclick = act(async () => { await api('appointments.setStatus', { id: b.dataset.id, status: b.dataset.s }); load(); })));
@@ -519,7 +521,7 @@ async function opd(view) {
       `<tr class="link" data-h="#/consult/${c.id}"><td>${esc(fmtDT(c.created_at))}</td><td>${esc(fullName(c))} <span class="muted">${esc(c.patient_code)}</span></td><td>${badge('draft')}</td></tr>`))}` : ''}
     <h2>Today's queue</h2>
     ${table(['Time', 'Patient', 'Reason', 'Status', ''], queue.map(a =>
-      `<tr><td><b>${esc(fmtTime(a.starts_at))}</b></td><td>${esc(fullName(a))}<div class="muted small">${esc(a.patient_code)} · ${esc(age(a.dob))} ${esc(a.gender || '')}</div></td>
+      `<tr><td><b>${esc(fmtTime(a.starts_at))}</b></td><td>${esc(fullName(a))}<div class="muted small">${esc(dots(a.patient_code, `${age(a.dob)} ${a.gender || ''}`))}</div></td>
        <td>${esc(a.reason)}</td><td>${badge(a.status)}</td>
        <td>${a.status === 'done' ? (a.consultation_id ? `<a class="btn sm" href="#/consult/${a.consultation_id}">View</a>` : '')
           : `<button class="sm primary" data-start="${a.id}" data-p="${esc(a.patient_id)}">${a.consultation_id ? 'Continue' : 'Start'}</button>`}</td></tr>`),
@@ -577,10 +579,10 @@ async function consult(view, id) {
 
   view.innerHTML = `<div class="bar"><h1>Consultation</h1>${badge(c.status)}<span class="muted">${esc(fmtDT(c.created_at))} · Dr ${esc(c.doctor)}</span>
       <button type="button" id="print">Print</button></div>
-    <div class="print-only">${LOGO}<p><b>${esc(fullName(p))}</b> · ${esc(p.patient_code)} · ${esc(age(p.dob))} ${esc(p.gender || '')} · ${esc(p.phone)}</p></div>
+    <div class="print-only">${LOGO}<p><b>${esc(fullName(p))}</b> · ${esc(dots(p.patient_code, `${age(p.dob)} ${p.gender || ''}`, p.phone))}</p></div>
     <div class="two"><aside class="no-print">
       <div class="card pcard"><div class="name"><a href="#/patient/${esc(p.id)}">${esc(fullName(p))}</a></div>
-        <div class="code">${esc(p.patient_code)}</div><div class="muted">${esc(age(p.dob))} ${esc(p.gender || '')} · ${esc(p.phone)}</div></div>
+        <div class="code">${esc(p.patient_code)}</div><div class="muted">${esc(dots(`${age(p.dob)} ${p.gender || ''}`, p.phone))}</div></div>
       <div class="card"><h3>Previous visits</h3><ul class="list-plain">${d.history.map(h =>
         `<li><a href="#/consult/${h.id}">${esc(fmtDate(h.created_at))}</a> ${h.status === 'draft' ? badge('draft') : ''}<br><span class="muted">${esc(h.diagnosis || h.chief_complaint || '—')} · ${esc(h.doctor)}</span></li>`).join('') || '<li class="muted">First visit</li>'}</ul></div>
     </aside>
