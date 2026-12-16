@@ -79,6 +79,23 @@ test('full clinic flow', async () => {
   assert.ok(Array.isArray(recProfile.consultations), 'reception sees everything, including consultations');
   assert.equal((await ok('patients.profile', { id: p.id }, doc)).consultations.length, 1);
 
+  // next appointment set during the consultation: kept on draft save, booked only on finalise
+  const nc = await ok('consult.start', { patient_id: p.id }, doc);
+  const nextAt = '2027-02-10T05:30:00.000Z'; // 11:00 IST
+  const before = (await ok('patients.profile', { id: p.id }, doc)).appointments.length;
+  await ok('consult.save', { id: nc.id, diagnosis: 'Review', next_at: nextAt }, doc);
+  assert.equal((await ok('patients.profile', { id: p.id }, doc)).appointments.length, before, 'draft does not book');
+  const fin = await ok('consult.save', { id: nc.id, diagnosis: 'Review', next_at: nextAt, finalize: true }, doc);
+  assert.equal(new Date(fin.next_appointment.starts_at).toISOString(), nextAt);
+  const prof = await ok('patients.profile', { id: p.id }, doc);
+  assert.equal(prof.appointments.length, before + 1);
+  assert.equal(prof.appointments[0].status, 'booked');
+  assert.equal(prof.appointments[0].reason, 'Follow-up');
+  const saved = (await ok('consult.get', { id: nc.id }, doc)).consultation;
+  assert.equal(saved.next_appointment_id, fin.next_appointment.id);
+  assert.ok(Math.abs(new Date(saved.followup_date) - new Date('2027-02-10T00:00:00Z')) <= 864e5, 'follow-up date filled from next appointment');
+  assert.equal((await call('consult.save', { id: nc.id, next_at: 'nonsense' }, doc)).status, 400);
+
   // follow-ups: overdue visit shows up, then drops off once the patient is booked again
   const td = new Date().toISOString().slice(0, 10);
   const back = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);

@@ -601,7 +601,8 @@ async function consult(view, id) {
         ${ro ? '' : '<button type="button" class="sm" id="addrx">+ Add medicine</button>'}</fieldset>
       <fieldset><legend>Advice & follow-up</legend><div class="grid">
         ${field('advice', 'Pathya–Apathya (diet & lifestyle advice)', 'textarea', { value: c.advice, full: true, rows: 3, disabled: ro })}
-        ${field('followup_date', 'Follow-up date', 'date', { value: ymd(c.followup_date), disabled: ro })}</div></fieldset>
+        ${field('followup_date', 'Follow-up date', 'date', { value: ymd(c.followup_date), disabled: ro })}
+        ${field('next_at', ro ? 'Next appointment' : 'Next appointment (booked when you finalise)', 'datetime-local', { value: c.next_at ? localDT(new Date(c.next_at)) : '', disabled: ro })}</div></fieldset>
       ${ro ? `<p class="muted small no-print">${c.status === 'final' ? 'Finalised — read only.' : 'Draft by another doctor — read only.'}</p>` : `<div class="actions sticky-actions">
         <button type="button" class="danger" id="discard">Discard draft</button>
         <button value="draft">Save draft</button><button class="primary" value="final">Finalise consultation</button></div>`}
@@ -624,12 +625,13 @@ async function consult(view, id) {
     if (finalize && !confirm('Finalise? The consultation will be locked.')) return;
     const assessment = {};
     for (const [k, v] of Object.entries(f)) if (k.startsWith('as:') && v !== '') assessment[k.slice(3)] = v;
-    await api('consult.save', {
+    const r = await api('consult.save', {
       id: c.id, finalize, assessment, rx: rowsOf('#rx'),
       chief_complaint: f.chief_complaint, history: f.history, diagnosis: f.diagnosis,
       treatment_plan: f.treatment_plan, advice: f.advice, followup_date: f.followup_date,
+      next_at: f.next_at ? new Date(f.next_at).toISOString() : '',
     });
-    toast(finalize ? 'Consultation finalised' : 'Draft saved');
+    toast(!finalize ? 'Draft saved' : r.next_appointment ? `Consultation finalised · next appointment booked for ${fmtDT(r.next_appointment.starts_at)}` : 'Consultation finalised');
     if (finalize) route();
   });
 }
