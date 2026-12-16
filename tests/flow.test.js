@@ -95,9 +95,15 @@ test('full clinic flow', async () => {
   fu = await ok('followups', { today: td }, rec);
   assert.equal(fu.length, 0, 'booked → off the list');
 
+  // search finds a patient with no name/phone; delete is admin-only and takes their records with it
+  assert.ok((await ok('patients.search', { q: blank.patient_code }, rec)).some(x => x.id === blank.id));
+  assert.equal((await call('patients.delete', { id: blank.id }, rec)).status, 403);
+  assert.deepEqual(await ok('patients.delete', { id: blank.id }, admin), { consultations: 1, appointments: 1 });
+  assert.equal((await call('patients.profile', { id: blank.id }, rec)).status, 404);
+
 
   const dash = await ok('dashboard', day(), admin);
-  assert.equal(dash.new_patients, 3);
+  assert.equal(dash.new_patients, 2); // blank one was deleted
   assert.ok((await ok('audit.list', {}, admin)).length > 8);
   assert.equal((await call('audit.list', {}, rec)).status, 403);
   // admin cannot lock themselves out

@@ -266,6 +266,13 @@ async function dashboard(view, _id, params = {}) {
 }
 
 // ---------- patients ----------
+async function deletePatient(p) {
+  if (!confirm(`Delete ${fullName(p)} (${p.patient_code})?\n\nThis also deletes all their appointments, consultations and prescriptions. It cannot be undone.`)) return false;
+  await api('patients.delete', { id: p.id });
+  toast('Patient deleted');
+  return true;
+}
+
 async function patients(view) {
   view.innerHTML = `<div class="bar"><h1>Patients</h1>${can('receptionist', 'doctor') ? '<a class="btn primary" href="#/patient-new">Register patient</a>' : ''}</div>
     <div class="bar"><input type="search" id="q" placeholder="Search name, phone or AAS ID…" aria-label="Search patients" class="grow">
@@ -273,10 +280,12 @@ async function patients(view) {
     <div id="list"></div>`;
   const load = async () => {
     const rows = await api('patients.search', { q: $('#q').value, status: $('#st').value });
-    $('#list').innerHTML = table(['ID', 'Name', 'Age / Sex', 'Phone', 'City', 'Status'], rows.map(p =>
-      `<tr class="link" data-id="${esc(p.id)}"><td><b>${esc(p.patient_code)}</b></td><td>${esc(fullName(p))}</td><td>${esc(age(p.dob))} ${esc((p.gender || '')[0]?.toUpperCase() || '')}</td><td>${esc(p.phone)}</td><td>${esc(p.city)}</td><td>${badge(p.status)}</td></tr>`),
+    const edit = can('receptionist', 'doctor');
+    $('#list').innerHTML = table(['ID', 'Name', 'Age / Sex', 'Phone', 'City', 'Status', ...(edit ? [''] : [])], rows.map(p =>
+      `<tr class="link" data-id="${esc(p.id)}"><td class="nowrap"><b>${esc(p.patient_code)}</b></td><td>${esc(fullName(p))}</td><td>${esc(age(p.dob))} ${esc((p.gender || '')[0]?.toUpperCase() || '')}</td><td class="nowrap">${esc(p.phone)}</td><td>${esc(p.city)}</td><td>${badge(p.status)}</td>${edit ? `<td class="nowrap"><a class="btn" href="#/patient-edit/${esc(p.id)}">Edit</a>${can('admin') ? ` <button type="button" class="danger" data-del="${esc(p.id)}">Delete</button>` : ''}</td>` : ''}</tr>`),
       'No patients match.');
-    $$('tr.link', view).forEach(tr => (tr.onclick = () => (location.hash = '#/patient/' + tr.dataset.id)));
+    $$('tr.link', view).forEach(tr => (tr.onclick = e => { if (!e.target.closest('a, button')) location.hash = '#/patient/' + tr.dataset.id; }));
+    $$('[data-del]', view).forEach(b => (b.onclick = act(async () => { if (await deletePatient(rows.find(p => p.id === b.dataset.del))) load(); })));
   };
   let timer;
   $('#q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
@@ -332,6 +341,7 @@ async function patientView(view, id) {
   const p = d.patient;
   view.innerHTML = `<div class="bar"><h1>${esc(fullName(p))}</h1>
       ${can('receptionist', 'doctor') ? `<a class="btn" href="#/patient-edit/${esc(id)}">Edit</a><a class="btn" href="#/appointments?book=1&patient=${esc(id)}">Book appointment</a>` : ''}
+      ${can('admin') ? '<button type="button" class="danger" id="delp">Delete</button>' : ''}
       ${can('doctor') ? '<button class="primary" id="consult">Start consultation</button>' : ''}</div>
     <div class="two"><div class="card pcard">
       <div class="code">${esc(p.patient_code)}</div> ${badge(p.status)}
@@ -345,6 +355,7 @@ async function patientView(view, id) {
         <dt>Privacy</dt><dd>${p.privacy_ack ? 'Acknowledged' : '<b>Not acknowledged</b>'}</dd>
         <dt>Registered</dt><dd>${esc(fmtDate(p.created_at))}</dd>
       </dl></div><div id="ptabs"></div></div>`;
+  if ($('#delp')) $('#delp').onclick = act(async () => { if (await deletePatient(p)) location.hash = '#/patients'; });
   if ($('#consult')) $('#consult').onclick = act(async () => {
     const r = await api('consult.start', { patient_id: id });
     location.hash = '#/consult/' + r.id;
