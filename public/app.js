@@ -330,11 +330,6 @@ async function patientForm(view, id) {
       ${field('email', 'Email', 'email', { value: p.email })}
       ${field('address_line', 'Address', 'text', { value: p.address_line, full: true })}
     </div></fieldset>
-    <fieldset><legend>Emergency contact</legend><div class="grid">
-      ${field('emergency_name', 'Name', 'text', { value: p.emergency_name })}
-      ${field('emergency_relation', 'Relation', 'text', { value: p.emergency_relation })}
-      ${field('emergency_phone', 'Phone', 'tel', { value: p.emergency_phone })}
-    </div></fieldset>
     <fieldset><legend>Consent</legend><div class="grid">
       ${field('privacy_ack', 'Patient has read and accepted the privacy notice', 'checkbox', { value: p.privacy_ack, full: true })}
       ${field('consent_comm', 'Patient agrees to receive SMS / WhatsApp / email reminders', 'checkbox', { value: p.consent_comm, full: true })}
@@ -368,7 +363,6 @@ async function patientView(view, id) {
         <dt>DOB</dt><dd>${esc(fmtDate(ymd(p.dob)))}</dd>
         <dt>Mobile</dt><dd>${esc(p.phone)}</dd><dt>Email</dt><dd>${esc(p.email)}</dd>
         <dt>Address</dt><dd>${esc([p.address_line, p.city, p.state, p.pincode].filter(Boolean).join(', '))}</dd>
-        <dt>Emergency</dt><dd>${esc([p.emergency_name, p.emergency_relation, p.emergency_phone].filter(Boolean).join(' · '))}</dd>
         <dt>Reminders</dt><dd>${p.consent_comm ? 'Consented' : 'No'}</dd>
         <dt>Privacy</dt><dd>${p.privacy_ack ? 'Acknowledged' : '<b>Not acknowledged</b>'}</dd>
         <dt>Registered</dt><dd>${esc(fmtDate(p.created_at))}</dd>
