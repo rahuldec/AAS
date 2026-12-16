@@ -162,6 +162,10 @@ const ICON = {
   appointments: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>',
   opd: '<path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/>',
   admin: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
+  repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   therapy: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
 };
 const NAV = [
@@ -238,23 +242,39 @@ function setupView() {
 
 // ---------- dashboard ----------
 async function dashboard(view, _id, params = {}) {
-  const d = await api('dashboard', dayRange(today()));
-  const t = (n, l, href, warn) => `<a class="tile${warn && n > 0 ? ' warn' : ''}" href="${href}"><div class="n">${esc(n)}</div><div class="l">${esc(l)}</div></a>`;
+  const staffSide = can('receptionist', 'doctor');
+  const tmr = ymd(localDT(new Date(Date.now() + 864e5)));
+  // All in parallel: the page waits for the slowest call, not the sum.
+  const [d, fups, appts, therAll, rem] = await Promise.all([
+    api('dashboard', dayRange(today())),
+    staffSide ? api('followups', { today: today() }) : [],
+    staffSide ? api('appointments.list', dayRange(today())) : [],
+    api('therapy.list', dayRange(today())),
+    staffSide ? api('reminders', dayRange(tmr)) : [],
+  ]);
+  const ther = therAll.filter(x => x.status !== 'cancelled');
+  const now = Date.now();
+  const nextAt = list => { const x = list.find(i => new Date(i.starts_at) >= now && !['done', 'cancelled', 'no_show', 'missed'].includes(i.status)); return x ? `Next at ${fmtTime(x.starts_at)}` : ''; };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  // tone: '' neutral, 'warn' needs attention (only when n > 0)
+  const t = (n, label, href, icon, hint, warn) => `<a class="tile${warn && n > 0 ? ' warn' : ''}" href="${href}">
+      <div class="tile-top"><span class="tile-ic">${svg(icon, 18)}</span><span class="tile-go" aria-hidden="true">→</span></div>
+      <div class="n">${esc(n)}</div><div class="l">${esc(label)}</div>${hint ? `<div class="h">${esc(hint)}</div>` : ''}</a>`;
+  const done = appts.filter(a => a.status === 'done').length;
+  const dueNow = fups.filter(f => f.days <= 0).length, dueSoon = fups.length - dueNow;
   const tiles = [];
-  if (can('receptionist', 'doctor')) tiles.push(t(d.appointments, 'Appointments today', '#/appointments'), t(d.waiting, 'Waiting / booked', can('doctor') ? '#/opd' : '#/appointments', true));
-  if (can('receptionist')) tiles.push(t(d.new_patients, 'New patients today', '#/patients'));
-  const fups = can('receptionist', 'doctor') ? await api('followups', { today: today() }) : [];
-  if (can('receptionist', 'doctor')) tiles.push(t(fups.filter(f => f.days <= 0).length, 'Follow-ups due', '#/dashboard?focus=followups', true));
+  if (staffSide) tiles.push(
+    t(d.appointments, 'Appointments today', '#/appointments', ICON.appointments, nextAt(appts) || (d.appointments ? `${done} done` : 'None booked yet')),
+    t(d.waiting, 'Waiting / booked', can('doctor') ? '#/opd' : '#/appointments', ICON.clock, d.waiting ? 'Yet to be seen' : 'No one waiting', true),
+    t(d.new_patients, 'New patients today', '#/patients', ICON.userPlus, 'Registered today'),
+    t(dueNow, 'Follow-ups due', '#/dashboard?focus=followups', ICON.repeat, dueSoon ? `${plural(dueSoon, 'more')} this week` : dueNow ? 'Overdue or due today' : 'All caught up', true));
+  tiles.push(t(ther.length, ME.role === 'therapist' ? 'My therapies today' : 'Therapies today', '#/therapy', ICON.therapy, nextAt(ther) || (ther.length ? 'All done for today' : 'None scheduled')));
+  if (staffSide) tiles.push(t(rem.length, 'Reminders for tomorrow', '#/dashboard?focus=reminders', ICON.bell, rem.length ? 'Send on WhatsApp' : 'Nothing booked'));
   const quick = [
-    can('receptionist', 'doctor') && '<a class="btn primary" href="#/patient-new">Register patient</a>',
-    can('receptionist', 'doctor') && '<a class="btn" href="#/appointments?book=1">Book appointment</a>',
+    staffSide && '<a class="btn primary" href="#/patient-new">Register patient</a>',
+    staffSide && '<a class="btn" href="#/appointments?book=1">Book appointment</a>',
     can('doctor') && '<a class="btn" href="#/opd">Open OPD workspace</a>',
   ].filter(Boolean).join('');
-  const appts = can('receptionist', 'doctor') ? await api('appointments.list', dayRange(today())) : [];
-  const ther = (await api('therapy.list', dayRange(today()))).filter(x => x.status !== 'cancelled');
-  tiles.push(t(ther.length, ME.role === 'therapist' ? 'My therapies today' : 'Therapies today', '#/therapy'));
-  const tmr = ymd(localDT(new Date(Date.now() + 864e5)));
-  const rem = can('receptionist', 'doctor') ? await api('reminders', dayRange(tmr)) : [];
   view.innerHTML = `<div class="bar"><h1>Namaste, ${esc(ME.name.split(' ')[0])}</h1><span class="muted">${esc(fmtDate(today()))}</span></div>
     <div class="tiles">${tiles.join('')}</div><div class="quick">${quick}</div>
     ${can('receptionist', 'doctor') ? `<div class="section-title"><h2>Today's appointments</h2><a href="#/${can('doctor') ? 'opd' : 'appointments'}">${can('doctor') ? 'Open OPD queue' : 'Manage'} →</a></div>
@@ -282,7 +302,7 @@ async function dashboard(view, _id, params = {}) {
         <td>${wa ? `<a class="btn sm primary" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="muted small">No phone</span>'}</td></tr>`;
     }), 'Nothing booked for tomorrow.')}` : ''}`;
   linkRows(view);
-  if (params.focus === 'followups') $('#followups')?.scrollIntoView({ block: 'start' });
+  if (['followups', 'reminders'].includes(params.focus)) $('#' + params.focus)?.scrollIntoView({ block: 'start' });
 }
 
 // ---------- patients ----------
