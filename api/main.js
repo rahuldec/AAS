@@ -23,7 +23,10 @@ module.exports = async function handler(req, res) {
       if (id) [me] = await sql`select s.*, b.name branch_name from staff s join branches b on b.id = s.branch_id where s.id = ${id} and s.active`;
       if (!me) return res.status(401).json({ error: 'Please log in' });
       // Doctors have full admin access (clinic decision).
-      if (def.roles !== 'any' && !['admin', 'doctor'].includes(me.role) && !def.roles.includes(me.role))
+      // roles 'admin' = the Admin page (members, audit log): admins only, not doctors.
+      const allowed = def.roles === 'admin' ? me.role === 'admin'
+        : def.roles === 'any' || ['admin', 'doctor'].includes(me.role) || def.roles.includes(me.role);
+      if (!allowed)
         return res.status(403).json({ error: 'Your role cannot do this' });
     }
     const out = await def.fn({ sql, me, req, res }, body.args || {});

@@ -157,11 +157,28 @@ test('full clinic flow', async () => {
   const rem = await ok('reminders', tomorrow, rec);
   assert.deepEqual(rem.map(r => r.kind).sort(), ['therapy'], 'Basti only; Shirodhara day 1 is done');
   // doctor has admin access
-  assert.equal((await ok('audit.list', {}, doc)).length > 0, true);
+  assert.ok((await ok('patients.search', {}, doc)).length > 0);
+  // ...but the Admin page (members, audit log) is admins only
+  for (const op of ['audit.list', 'staff.list', 'staff.save']) assert.equal((await call(op, { username: 'zz', password: 'x' }, doc)).status, 403, op + ' admin only');
+
+  // single clinic: branch endpoints are gone and a member cannot be moved to another branch
+  assert.equal((await call('branches.save', { name: 'B2', code: 'B2' }, admin)).status, 404);
+  const sqlDirect = require('../lib/db').db(); // same single connection the app uses (local test DB allows one)
+  const [{ id: b2 }] = await sqlDirect`insert into branches (name, code) values ('Old second branch', 'B2') returning id`;
+  await ok('staff.save', { id: recId, branch_id: b2 }, admin);
+  assert.notEqual((await ok('staff.list', {}, admin)).find(s => s.id === recId).branch_id, b2, 'branch_id ignored');
+  // a second branch made earlier (old Branches tab) gets folded into the main one on startup, nothing deleted
+  const [{ id: orphanStaff }] = await sqlDirect`insert into staff (branch_id, name, username, role, password_hash) values (${b2}, 'Old', 'old2', 'doctor', 'x') returning id`;
+  const [{ id: orphanPt }] = await sqlDirect`insert into patients (branch_id, first_name) values (${b2}, 'Hidden') returning id`;
+  await sqlDirect.unsafe(require('../lib/schema'));
+  const [{ n }] = await sqlDirect`select count(*)::int n from patients where branch_id = ${b2} or id = ${orphanPt} and branch_id = ${b2}`;
+  assert.equal(n, 0, 'orphan patient moved to main branch');
+  assert.ok((await ok('patients.search', { q: 'Hidden' }, rec)).some(x => x.id === orphanPt), 'now visible');
+  assert.equal((await sqlDirect`select branch_id from staff where id = ${orphanStaff}`)[0].branch_id, (await ok('auth.me', {}, rec)).branch_id);
 
 
   const dash = await ok('dashboard', day(), admin);
-  assert.equal(dash.new_patients, 2); // blank one was deleted
+  assert.equal(dash.new_patients, 3); // blank one deleted, 'Hidden' folded in from the old branch
   assert.ok((await ok('audit.list', {}, admin)).length > 8);
   assert.equal((await call('audit.list', {}, rec)).status, 403);
   // admin cannot lock themselves out

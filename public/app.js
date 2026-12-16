@@ -170,7 +170,7 @@ const NAV = [
   ['appointments', 'Appointments', ['receptionist', 'doctor']],
   ['therapy', 'Therapy', ['receptionist', 'doctor', 'therapist']],
   ['opd', 'OPD', ['doctor']],
-  ['admin', 'Admin', []],
+  ['admin', 'Admin', 'admin-only'],
 ];
 const SKELETON = '<div aria-busy="true" aria-label="Loading"><div class="skeleton h"></div><div class="skeleton"></div><div class="skeleton w"></div><div class="skeleton"></div></div>';
 const LOGO = '<img src="/img/logo.png" alt="Aas Ayurveda — healing with panchkarma" width="720" height="247">';
@@ -184,7 +184,7 @@ async function boot() {
   $('#app').innerHTML = `<button type="button" class="skip">Skip to main content</button><div class="shell">
     <aside class="side no-print">
       <a class="brand" href="#/dashboard">${LOGO}</a>
-      <nav class="nav" aria-label="Main">${NAV.filter(n => !n[2] || can(...n[2])).map(([k, l]) => `<a href="#/${k}" data-k="${k}">${svg(ICON[k])}<span>${esc(l)}</span></a>`).join('')}</nav>
+      <nav class="nav" aria-label="Main">${NAV.filter(n => !n[2] || (n[2] === 'admin-only' ? ME.role === 'admin' : can(...n[2]))).map(([k, l]) => `<a href="#/${k}" data-k="${k}">${svg(ICON[k])}<span>${esc(l)}</span></a>`).join('')}</nav>
       <div class="me"><a href="#/account" title="My account">${esc(ME.name)}</a><span class="role">${esc(ME.role)}</span><button type="button" id="logout">Log out</button></div>
     </aside>
     <main id="view" tabindex="-1"></main></div>`;
@@ -653,6 +653,7 @@ function auditDetails(data) {
 
 // ---------- admin ----------
 async function admin(view) {
+  if (ME.role !== 'admin') { location.hash = '#/dashboard'; return; } // Admin page is admins only
   view.innerHTML = '<div class="bar"><h1>Administration</h1></div><div id="t"></div>';
   const ROLE_OPTS = [['receptionist', 'Receptionist'], ['doctor', 'Doctor'], ['therapist', 'Therapist'], ['admin', 'Administrator']];
   tabs($('#t'), [
