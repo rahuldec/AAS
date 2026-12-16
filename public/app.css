@@ -219,7 +219,9 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 input::placeholder, textarea::placeholder { color: var(--placeholder); }
 fieldset { border: var(--border-width) solid transparent; border-radius: var(--radius-xl); padding: var(--space-4) var(--space-5) var(--space-5); margin: 0 0 var(--space-4);
   background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; }
-legend { font-family: var(--font-head); font-weight: var(--font-weight-bold); font-size: var(--font-size-base); padding: 0 var(--space-1-5); color: var(--text); }
+/* float puts the legend inside the card instead of on its top edge */
+legend { float: left; width: 100%; padding: 0; margin: 0 0 var(--space-3); font-family: var(--font-head); font-weight: var(--font-weight-bold); font-size: var(--font-size-base); color: var(--text); }
+legend + * { clear: both; }
 details.sec { border: var(--border-width) solid transparent; border-radius: var(--radius-xl); background: var(--surface); margin-bottom: var(--space-3); box-shadow: var(--shadow-1); }
 details.sec > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; padding: var(--space-1-5) var(--space-5);
   font-family: var(--font-head); font-weight: var(--font-weight-semibold); color: var(--text); }
