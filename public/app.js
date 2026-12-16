@@ -184,7 +184,6 @@ async function boot() {
   $('#app').innerHTML = `<button type="button" class="skip">Skip to main content</button><div class="shell">
     <aside class="side no-print">
       <a class="brand" href="#/dashboard">${LOGO}</a>
-      <div class="branch">${esc(ME.branch_name)}</div>
       <nav class="nav" aria-label="Main">${NAV.filter(n => !n[2] || can(...n[2])).map(([k, l]) => `<a href="#/${k}" data-k="${k}">${svg(ICON[k])}<span>${esc(l)}</span></a>`).join('')}</nav>
       <div class="me"><a href="#/account" title="My account">${esc(ME.name)}</a><span class="role">${esc(ME.role)}</span><button type="button" id="logout">Log out</button></div>
     </aside>
@@ -277,10 +276,10 @@ async function dashboard(view, _id, params = {}) {
     ${can('receptionist', 'doctor') ? `<div class="section-title" id="reminders"><h2>Reminders for tomorrow</h2><span class="muted small">${esc(fmtDate(tmr))} · tap WhatsApp to send</span></div>
     ${table(['Time', 'Patient', 'For', 'Phone', ''], rem.map(r => {
       const what = r.kind === 'therapy' ? `${r.therapy || 'Therapy'}${r.staff ? ' with ' + r.staff : ''}` : `Appointment${r.staff ? ' with ' + r.staff : ''}`;
-      const wa = r.phone && r.consent_comm ? waLink(r.phone, `Namaste ${fullName(r)}, this is a reminder from Aas Ayurveda: your ${r.kind === 'therapy' ? (r.therapy || 'therapy') + ' session' : 'appointment'} is tomorrow, ${fmtDate(r.starts_at)} at ${fmtTime(r.starts_at)}. Please arrive 10 minutes early.`) : '';
+      const wa = r.phone ? waLink(r.phone, `Namaste ${fullName(r)}, this is a reminder from Aas Ayurveda: your ${r.kind === 'therapy' ? (r.therapy || 'therapy') + ' session' : 'appointment'} is tomorrow, ${fmtDate(r.starts_at)} at ${fmtTime(r.starts_at)}. Please arrive 10 minutes early.`) : '';
       return `<tr><td><b>${esc(fmtTime(r.starts_at))}</b></td><td><a href="#/patient/${esc(r.patient_id)}">${esc(fullName(r))}</a> <span class="muted small">${esc(r.patient_code)}</span></td>
         <td>${esc(what)}</td><td class="nowrap">${esc(r.phone || '—')}</td>
-        <td>${wa ? `<a class="btn sm primary" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : `<span class="muted small">${r.phone ? 'No consent' : 'No phone'}</span>`}</td></tr>`;
+        <td>${wa ? `<a class="btn sm primary" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="muted small">No phone</span>'}</td></tr>`;
     }), 'Nothing booked for tomorrow.')}` : ''}`;
   linkRows(view);
   if (params.focus === 'followups') $('#followups')?.scrollIntoView({ block: 'start' });
@@ -315,7 +314,7 @@ async function patients(view) {
 }
 
 async function patientForm(view, id) {
-  const p = id ? (await api('patients.profile', { id })).patient : { consent_comm: true };
+  const p = id ? (await api('patients.profile', { id })).patient : {};
   view.innerHTML = `<div class="bar"><h1>${id ? 'Edit patient' : 'Register patient'}</h1>${id ? `<span class="code">${esc(p.patient_code)}</span>` : ''}</div>
   <form>
     <fieldset><legend>Personal details</legend><div class="grid">
@@ -329,10 +328,6 @@ async function patientForm(view, id) {
       ${field('phone', 'Mobile', 'tel', { value: p.phone })}
       ${field('email', 'Email', 'email', { value: p.email })}
       ${field('address_line', 'Address', 'text', { value: p.address_line, full: true })}
-    </div></fieldset>
-    <fieldset><legend>Consent</legend><div class="grid">
-      ${field('privacy_ack', 'Patient has read and accepted the privacy notice', 'checkbox', { value: p.privacy_ack, full: true })}
-      ${field('consent_comm', 'Patient agrees to receive SMS / WhatsApp / email reminders', 'checkbox', { value: p.consent_comm, full: true })}
     </div></fieldset>
     <div class="actions"><a class="btn" href="${id ? '#/patient/' + esc(id) : '#/patients'}">Cancel</a><button class="primary">${id ? 'Save changes' : 'Register patient'}</button></div>
   </form>`;
@@ -363,8 +358,6 @@ async function patientView(view, id) {
         <dt>DOB</dt><dd>${esc(fmtDate(ymd(p.dob)))}</dd>
         <dt>Mobile</dt><dd>${esc(p.phone)}</dd><dt>Email</dt><dd>${esc(p.email)}</dd>
         <dt>Address</dt><dd>${esc([p.address_line, p.city, p.state, p.pincode].filter(Boolean).join(', '))}</dd>
-        <dt>Reminders</dt><dd>${p.consent_comm ? 'Consented' : 'No'}</dd>
-        <dt>Privacy</dt><dd>${p.privacy_ack ? 'Acknowledged' : '<b>Not acknowledged</b>'}</dd>
         <dt>Registered</dt><dd>${esc(fmtDate(p.created_at))}</dd>
       </dl></div><div id="ptabs"></div></div>`;
   if ($('#delp')) $('#delp').onclick = act(async () => { if (await deletePatient(p)) location.hash = '#/patients'; });
@@ -627,54 +620,70 @@ async function consult(view, id) {
   });
 }
 
+// ---------- audit log, in plain words ----------
+const AUDIT_THING = { patient: 'Patient', appointment: 'Appointment', consultation: 'Consultation', therapy: 'Therapy session', staff: 'Member', branch: 'Branch' };
+const AUDIT_VERB = { create: 'Created', update: 'Updated', delete: 'Deleted', finalize: 'Finalised', discard: 'Discarded draft', login: 'Logged in', change_password: 'Changed password' };
+const AUDIT_FIELD = {
+  first_name: 'First name', last_name: 'Last name', dob: 'Date of birth', gender: 'Gender', phone: 'Phone', email: 'Email', address_line: 'Address',
+  city: 'City', state: 'State', pincode: 'PIN', status: 'Status', consent_comm: 'Reminders OK', privacy_ack: 'Privacy accepted',
+  diagnosis: 'Diagnosis', rx: 'Medicines', starts_at: 'When', reason: 'Reason', therapy: 'Therapy', sessions: 'Sessions', every: 'Every (days)',
+  duration_min: 'Minutes', notes: 'Notes', name: 'Name', username: 'Username', role: 'Role', active: 'Active', password_changed: 'Password changed',
+  code: 'Code', address: 'Address', patient_code: 'Patient', consultations: 'Consultations removed', appointments: 'Appointments removed',
+  from_consultation: 'From consultation', followup_date: 'Follow-up',
+};
+function auditAction(l) {
+  if (l.action === 'login') return 'Logged in';
+  if (l.action.startsWith('status:')) return `Marked ${l.action.slice(7).replace('_', ' ')}`;
+  return `${AUDIT_VERB[l.action] || l.action} ${(AUDIT_THING[l.entity] || l.entity).toLowerCase()}`;
+}
+function auditAbout(l) {
+  const d = l.data || {};
+  if (l.patient_code) return `${l.patient_code} ${fullName(l)}`;
+  if (l.entity === 'patient' && (d.patient_code || d.first_name || d.last_name)) return dots(d.patient_code, fullName(d)); // patient since deleted: use the name kept in the log
+  if (l.entity === 'staff') return l.member_name || '';
+  return l.entity === 'branch' ? d.name || '' : '';
+}
+// Only fields that hold something, as "Label: value"; ids and internal bits are left out.
+function auditDetails(data) {
+  if (!data) return '';
+  const skip = new Set(['branch_id', 'patient_id', 'doctor_id', 'therapist_id', 'created_by', 'assessment', 'next_appointment_id']);
+  return Object.entries(data).filter(([k, v]) => !skip.has(k) && v !== null && v !== '' && v !== false && typeof v !== 'object')
+    .map(([k, v]) => `${AUDIT_FIELD[k] || k.replace(/_/g, ' ')}: ${v === true ? 'Yes' : /^\d{4}-\d{2}-\d{2}T/.test(v) ? fmtDT(v) : v}`).join(' · ');
+}
+
 // ---------- admin ----------
 async function admin(view) {
   view.innerHTML = '<div class="bar"><h1>Administration</h1></div><div id="t"></div>';
   const ROLE_OPTS = [['receptionist', 'Receptionist'], ['doctor', 'Doctor'], ['therapist', 'Therapist'], ['admin', 'Administrator']];
   tabs($('#t'), [
     ['staff', 'Members', async b => {
-      const [staff, branches] = await Promise.all([api('staff.list'), api('branches.list')]);
-      const multi = branches.length > 1;
-      b.innerHTML = '<div class="bar"><button class="primary" id="add">Add member</button></div>' + table(['Name', 'Username', 'Role', ...(multi ? ['Branch'] : []), 'Status', ''], staff.map(s =>
-        `<tr><td><b>${esc(s.name)}</b><div class="muted small">${esc(s.phone)}</div></td><td>${esc(s.username)}</td><td>${esc(s.role)}</td>${multi ? `<td>${esc(s.branch_name)}</td>` : ''}<td>${badge(s.active ? 'active' : 'inactive')}</td>
+      const staff = await api('staff.list');
+      b.innerHTML = '<div class="bar"><button class="primary" id="add">Add member</button></div>' + table(['Name', 'Username', 'Role', 'Status', ''], staff.map(s =>
+        `<tr><td><b>${esc(s.name)}</b><div class="muted small">${esc(s.phone)}</div></td><td>${esc(s.username)}</td><td>${esc(s.role)}</td><td>${badge(s.active ? 'active' : 'inactive')}</td>
          <td><button class="sm" data-edit="${s.id}">Edit</button></td></tr>`));
       const edit = s => modal(s.id ? 'Edit member' : 'Add member', `<div class="grid">
           ${field('name', 'Full name', 'text', { value: s.name, full: true })}
           ${field('username', 'Username', 'text', { required: true, value: s.username })}
           ${field('phone', 'Phone', 'tel', { value: s.phone })}
           ${field('role', 'Role', 'select', { value: s.role || 'receptionist', options: ROLE_OPTS })}
-          ${multi ? field('branch_id', 'Branch', 'select', { value: s.branch_id || ME.branch_id, options: branches.map(x => [x.id, x.name]) }) : ''}
           ${field('password', s.id ? 'New password (leave blank to keep)' : 'Password', 'password', { required: !s.id })}
           ${s.id ? field('active', 'Active (can log in)', 'checkbox', { value: s.active }) : ''}</div>`,
         async f => { if (!f.password) delete f.password; await api('staff.save', { ...f, id: s.id }); toast('Saved'); route(); });
       $('#add').onclick = () => edit({});
       $$('[data-edit]', b).forEach(btn => (btn.onclick = () => edit(staff.find(s => s.id === Number(btn.dataset.edit)))));
     }],
-    ['branches', 'Branches', async b => {
-      const branches = await api('branches.list');
-      b.innerHTML = '<div class="bar"><button class="primary" id="add">Add branch</button><span class="muted small">Each user works in their own branch; change it under Members.</span></div>' +
-        table(['Code', 'Name', 'Address', 'Phone', 'Status', ''], branches.map(x =>
-          `<tr><td><b>${esc(x.code)}</b></td><td>${esc(x.name)}</td><td>${esc(x.address)}</td><td>${esc(x.phone)}</td><td>${badge(x.active ? 'active' : 'inactive')}</td><td><button class="sm" data-edit="${x.id}">Edit</button></td></tr>`));
-      const edit = x => modal(x.id ? 'Edit branch' : 'Add branch', `<div class="grid">
-          ${field('name', 'Name', 'text', { required: true, value: x.name, full: true })}${field('code', 'Code', 'text', { required: true, value: x.code })}
-          ${field('phone', 'Phone', 'tel', { value: x.phone })}${field('address', 'Address', 'textarea', { value: x.address, full: true })}
-          ${x.id ? field('active', 'Active', 'checkbox', { value: x.active }) : ''}</div>`,
-        async f => { await api('branches.save', { ...f, id: x.id }); toast('Saved'); route(); });
-      $('#add').onclick = () => edit({});
-      $$('[data-edit]', b).forEach(btn => (btn.onclick = () => edit(branches.find(x => x.id === Number(btn.dataset.edit)))));
-    }],
     ['audit', 'Audit log', async b => {
       const rows = await api('audit.list');
-      b.innerHTML = table(['When', 'Who', 'Action', 'Record', 'Details'], rows.map(l =>
-        `<tr><td class="small">${esc(fmtDT(l.at))}</td><td>${esc(l.staff_name || '—')}</td><td>${esc(l.action)}</td><td>${esc(l.entity === 'staff' ? 'member' : l.entity)} <span class="muted small">${esc(l.entity_id)}</span></td>
-         <td class="small muted">${esc(l.data ? JSON.stringify(l.data).slice(0, 160) : '')}</td></tr>`), 'No activity yet.');
+      b.innerHTML = table(['When', 'Who', 'Action', 'About', 'Details'], rows.map(l =>
+        `<tr><td class="small nowrap">${esc(fmtDT(l.at))}</td><td class="nowrap">${esc(l.staff_name || '—')}</td><td>${esc(auditAction(l))}</td>
+         <td>${esc(auditAbout(l))}</td><td class="small muted">${esc(auditDetails(l.data))}</td></tr>`), 'No activity yet.');
     }],
   ]);
 }
 
 async function account(view) {
   view.innerHTML = `<div class="bar"><h1>My account</h1></div><div class="card"><dl class="kv"><dt>Name</dt><dd>${esc(ME.name)}</dd><dt>Username</dt><dd>${esc(ME.username)}</dd>
-    <dt>Role</dt><dd>${esc(ME.role)}</dd><dt>Branch</dt><dd>${esc(ME.branch_name)}</dd></dl></div>
+    <dt>Role</dt><dd>${esc(ME.role)}</dd></dl></div>
     <form class="card"><h3>Change password</h3><div class="grid">${field('current', 'Current password', 'password', { required: true })}${field('password', 'New password', 'password', { required: true })}</div>
     <div class="actions"><button class="primary">Change password</button></div></form>`;
   bindSubmit($('form', view), async f => { await api('auth.changePassword', f); toast('Password changed'); $('form', view).reset(); });
