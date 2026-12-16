@@ -302,8 +302,8 @@ async function patients(view) {
   const load = async () => {
     const rows = await api('patients.search', { q: $('#q').value, status: $('#st').value });
     const edit = can('receptionist', 'doctor');
-    $('#list').innerHTML = table(['ID', 'Name', 'Age / Sex', 'Phone', 'City', 'Status', ...(edit ? [''] : [])], rows.map(p =>
-      `<tr class="link" data-id="${esc(p.id)}"><td class="nowrap"><b>${esc(p.patient_code)}</b></td><td>${esc(fullName(p))}</td><td>${esc(age(p.dob))} ${esc((p.gender || '')[0]?.toUpperCase() || '')}</td><td class="nowrap">${esc(p.phone)}</td><td>${esc(p.city)}</td><td>${badge(p.status)}</td>${edit ? `<td class="nowrap"><a class="btn" href="#/patient-edit/${esc(p.id)}">Edit</a>${can('admin') ? ` <button type="button" class="danger" data-del="${esc(p.id)}">Delete</button>` : ''}</td>` : ''}</tr>`),
+    $('#list').innerHTML = table(['ID', 'Name', 'Age / Sex', 'Phone', 'Status', ...(edit ? [''] : [])], rows.map(p =>
+      `<tr class="link" data-id="${esc(p.id)}"><td class="nowrap"><b>${esc(p.patient_code)}</b></td><td>${esc(fullName(p))}</td><td>${esc(age(p.dob))} ${esc((p.gender || '')[0]?.toUpperCase() || '')}</td><td class="nowrap">${esc(p.phone)}</td><td>${badge(p.status)}</td>${edit ? `<td class="nowrap"><a class="btn" href="#/patient-edit/${esc(p.id)}">Edit</a>${can('admin') ? ` <button type="button" class="danger" data-del="${esc(p.id)}">Delete</button>` : ''}</td>` : ''}</tr>`),
       'No patients match.') + (rows.length === 50 ? '<p class="muted small">Showing the 50 most recent. Search by name, phone or AAS ID to find older patients.</p>' : '');
     $$('tr.link', view).forEach(tr => (tr.onclick = e => { if (!e.target.closest('a, button')) location.hash = '#/patient/' + tr.dataset.id; }));
     $$('[data-del]', view).forEach(b => (b.onclick = act(async () => { if (await deletePatient(rows.find(p => p.id === b.dataset.del))) load(); })));
@@ -325,13 +325,10 @@ async function patientForm(view, id) {
       ${field('gender', 'Gender', 'select', { value: p.gender, options: [['', '—'], ['female', 'Female'], ['male', 'Male'], ['other', 'Other']] })}
       ${id ? field('status', 'Status', 'select', { value: p.status, options: [['active', 'Active'], ['inactive', 'Inactive'], ['archived', 'Archived']] }) : ''}
     </div></fieldset>
-    <fieldset><legend>Contact & address</legend><div class="grid">
+    <fieldset><legend>Contact</legend><div class="grid">
       ${field('phone', 'Mobile', 'tel', { value: p.phone })}
       ${field('email', 'Email', 'email', { value: p.email })}
       ${field('address_line', 'Address', 'text', { value: p.address_line, full: true })}
-      ${field('city', 'City', 'text', { value: p.city })}
-      ${field('state', 'State', 'text', { value: p.state })}
-      ${field('pincode', 'PIN code', 'text', { value: p.pincode })}
     </div></fieldset>
     <fieldset><legend>Emergency contact</legend><div class="grid">
       ${field('emergency_name', 'Name', 'text', { value: p.emergency_name })}
