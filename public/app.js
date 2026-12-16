@@ -257,26 +257,26 @@ async function dashboard(view, _id, params = {}) {
   const nextAt = list => { const x = list.find(i => new Date(i.starts_at) >= now && !['done', 'cancelled', 'no_show', 'missed'].includes(i.status)); return x ? `Next at ${fmtTime(x.starts_at)}` : ''; };
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   // tone: '' neutral, 'warn' needs attention (only when n > 0)
-  const t = (n, label, href, icon, hint, warn) => `<a class="tile${warn && n > 0 ? ' warn' : ''}" href="${href}">
-      <div class="tile-top"><span class="tile-ic">${svg(icon, 18)}</span><span class="tile-go" aria-hidden="true">→</span></div>
-      <div class="n">${esc(n)}</div><div class="l">${esc(label)}</div>${hint ? `<div class="h">${esc(hint)}</div>` : ''}</a>`;
+  const t = (n, label, href, icon, hint, warn) => `<a class="stat${warn && n > 0 ? ' warn' : ''}" href="${href}">
+      <div class="stat-l">${svg(icon, 16)}<span>${esc(label)}</span></div>
+      <div class="n">${esc(n)}</div>${hint ? `<div class="h">${esc(hint)}</div>` : ''}</a>`;
   const done = appts.filter(a => a.status === 'done').length;
   const dueNow = fups.filter(f => f.days <= 0).length, dueSoon = fups.length - dueNow;
   const tiles = [];
   if (staffSide) tiles.push(
-    t(d.appointments, 'Appointments today', '#/appointments', ICON.appointments, nextAt(appts) || (d.appointments ? `${done} done` : 'None booked yet')),
-    t(d.waiting, 'Waiting / booked', can('doctor') ? '#/opd' : '#/appointments', ICON.clock, d.waiting ? 'Yet to be seen' : 'No one waiting', true),
-    t(d.new_patients, 'New patients today', '#/patients', ICON.userPlus, 'Registered today'),
+    t(d.appointments, 'Appointments', '#/appointments', ICON.appointments, nextAt(appts) || (d.appointments ? `${done} done` : 'None booked yet')),
+    t(d.waiting, 'Waiting', can('doctor') ? '#/opd' : '#/appointments', ICON.clock, d.waiting ? 'Yet to be seen' : 'No one waiting', true),
+    t(d.new_patients, 'New patients', '#/patients', ICON.userPlus, 'Registered today'),
     t(dueNow, 'Follow-ups due', '#/dashboard?focus=followups', ICON.repeat, dueSoon ? `${plural(dueSoon, 'more')} this week` : dueNow ? 'Overdue or due today' : 'All caught up', true));
-  tiles.push(t(ther.length, ME.role === 'therapist' ? 'My therapies today' : 'Therapies today', '#/therapy', ICON.therapy, nextAt(ther) || (ther.length ? 'All done for today' : 'None scheduled')));
-  if (staffSide) tiles.push(t(rem.length, 'Reminders for tomorrow', '#/dashboard?focus=reminders', ICON.bell, rem.length ? 'Send on WhatsApp' : 'Nothing booked'));
+  tiles.push(t(ther.length, ME.role === 'therapist' ? 'My therapies' : 'Therapies', '#/therapy', ICON.therapy, nextAt(ther) || (ther.length ? 'All done for today' : 'None scheduled')));
+  if (staffSide) tiles.push(t(rem.length, 'Reminders', '#/dashboard?focus=reminders', ICON.bell, rem.length ? 'For tomorrow · WhatsApp' : 'None for tomorrow'));
   const quick = [
     staffSide && '<a class="btn primary" href="#/patient-new">Register patient</a>',
     staffSide && '<a class="btn" href="#/appointments?book=1">Book appointment</a>',
     can('doctor') && '<a class="btn" href="#/opd">Open OPD workspace</a>',
   ].filter(Boolean).join('');
   view.innerHTML = `<div class="bar"><h1>Namaste, ${esc(ME.name.split(' ')[0])}</h1><span class="muted">${esc(fmtDate(today()))}</span></div>
-    <div class="tiles">${tiles.join('')}</div><div class="quick">${quick}</div>
+    <div class="stats c${Math.min(tiles.length, 6)}" aria-label="Today at a glance">${tiles.join('')}</div><div class="quick">${quick}</div>
     ${can('receptionist', 'doctor') ? `<div class="section-title"><h2>Today's appointments</h2><a href="#/${can('doctor') ? 'opd' : 'appointments'}">${can('doctor') ? 'Open OPD queue' : 'Manage'} →</a></div>
     ${table(['Time', 'Patient', 'Doctor', 'Reason', 'Status'], appts.map(a =>
       `<tr class="link" data-h="#/patient/${esc(a.patient_id)}"><td><b>${esc(fmtTime(a.starts_at))}</b></td><td>${esc(fullName(a))} <span class="muted small">${esc(a.patient_code)}</span></td>
@@ -313,17 +313,37 @@ async function deletePatient(p) {
   return true;
 }
 
+// "Today", "Yesterday", "5 days ago", then a date.
+function ago(v) {
+  if (!v) return '';
+  const d = Math.round((new Date(today() + 'T00:00:00') - new Date(ymd(localDT(new Date(v))) + 'T00:00:00')) / 864e5);
+  return d === 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 31 ? `${d} days ago` : fmtDate(v);
+}
+const initials = p => (fullName(p) === 'Unnamed patient' ? '?' : fullName(p).split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase());
+
 async function patients(view) {
-  view.innerHTML = `<div class="bar"><h1>Patients</h1>${can('receptionist', 'doctor') ? '<a class="btn primary" href="#/patient-new">Register patient</a>' : ''}</div>
+  const edit = can('receptionist', 'doctor');
+  view.innerHTML = `<div class="bar"><div class="grow"><h1>Patients</h1><p class="muted small" id="count" aria-live="polite"></p></div>
+      ${edit ? '<a class="btn primary" href="#/patient-new">Register patient</a>' : ''}</div>
     <div class="bar"><input type="search" id="q" placeholder="Search name, phone or AAS ID…" aria-label="Search patients" class="grow">
     <select id="st" aria-label="Patient status"><option value="active">Active</option><option value="inactive">Inactive</option><option value="archived">Archived</option><option value="all">All</option></select></div>
     <div id="list"></div>`;
   const load = async () => {
-    const rows = await api('patients.search', { q: $('#q').value, status: $('#st').value });
-    const edit = can('receptionist', 'doctor');
-    $('#list').innerHTML = table(['ID', 'Name', 'Age / Sex', 'Phone', 'Status', ...(edit ? [''] : [])], rows.map(p =>
-      `<tr class="link" data-id="${esc(p.id)}"><td class="nowrap"><b>${esc(p.patient_code)}</b></td><td>${esc(fullName(p))}</td><td>${esc(age(p.dob))} ${esc((p.gender || '')[0]?.toUpperCase() || '')}</td><td class="nowrap">${esc(p.phone)}</td><td>${badge(p.status)}</td>${edit ? `<td class="nowrap"><a class="btn" href="#/patient-edit/${esc(p.id)}">Edit</a>${can('admin') ? ` <button type="button" class="danger" data-del="${esc(p.id)}">Delete</button>` : ''}</td>` : ''}</tr>`),
-      'No patients match.') + (rows.length === 50 ? '<p class="muted small">Showing the 50 most recent. Search by name, phone or AAS ID to find older patients.</p>' : '');
+    const q = $('#q').value.trim();
+    const rows = await api('patients.search', { q, status: $('#st').value });
+    const total = rows[0]?.total || 0;
+    $('#count').textContent = total ? `${total} patient${total === 1 ? '' : 's'}${total > rows.length ? ` · showing the ${rows.length} newest, search to find others` : ''}` : '';
+    const empty = q ? `No patient matches “${q}”.` : 'No patients yet. Register the first one.';
+    $('#list').innerHTML = table(['Patient', 'Phone', 'Last visit', 'Next appointment', ...(edit ? [''] : [])], rows.map(p => {
+      const meta = dots(p.patient_code, `${age(p.dob)} ${p.gender ? p.gender[0].toUpperCase() : ''}`.trim(), p.status !== 'active' ? p.status : '');
+      const next = p.next_visit ? `<span class="nowrap">${esc(fmtDate(p.next_visit))}</span><div class="muted small">${esc(fmtTime(p.next_visit))}</div>` : '<span class="muted">—</span>';
+      return `<tr class="link" data-id="${esc(p.id)}">
+        <td><div class="who"><span class="avatar" aria-hidden="true">${esc(initials(p))}</span><div><b>${esc(fullName(p))}</b><div class="muted small">${esc(meta)}</div></div></div></td>
+        <td class="nowrap">${p.phone ? `<a href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : '<span class="muted">—</span>'}</td>
+        <td class="nowrap">${p.last_visit ? esc(ago(p.last_visit)) : '<span class="muted">No visit yet</span>'}</td>
+        <td>${next}</td>
+        ${edit ? `<td><div class="row-actions">${p.next_visit ? '' : `<a class="btn sm primary" href="#/appointments?book=1&patient=${esc(p.id)}">Book</a>`}<a class="btn sm" href="#/patient-edit/${esc(p.id)}">Edit</a>${can('admin') ? `<button type="button" class="sm danger" data-del="${esc(p.id)}">Delete</button>` : ''}</div></td>` : ''}</tr>`;
+    }), empty);
     $$('tr.link', view).forEach(tr => (tr.onclick = e => { if (!e.target.closest('a, button')) location.hash = '#/patient/' + tr.dataset.id; }));
     $$('[data-del]', view).forEach(b => (b.onclick = act(async () => { if (await deletePatient(rows.find(p => p.id === b.dataset.del))) load(); })));
   };
