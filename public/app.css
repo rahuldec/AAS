@@ -54,7 +54,7 @@
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; letter-spacing: var(--letter-spacing); -webkit-font-smoothing: antialiased; font: var(--font-size-base)/var(--line-height) var(--font); color: var(--text); background: var(--bg); min-height: 100dvh; }
 /* Hindi logo as a faint watermark behind everything; z-index -1 keeps it under cards and text */
-body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .07; background: url(/img/logo-hi.png) center / min(80vw, 50rem) no-repeat; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .07; background: url(/img/logo-hi.png) center bottom 2.5rem / min(80vw, 50rem) no-repeat; }
 a { color: var(--primary); text-underline-offset: var(--space-0-5); }
 h1, h2, h3 { font-family: var(--font-head); letter-spacing: var(--letter-spacing-head); font-weight: var(--font-weight-bold); line-height: var(--line-height-tight); margin: 0 0 var(--space-3); text-wrap: balance; }
 h1 { font-size: var(--font-size-h1); } h2 { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); } h3 { font-size: var(--font-size-lg); }
