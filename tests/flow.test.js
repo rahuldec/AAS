@@ -108,7 +108,12 @@ test('full clinic flow', async () => {
   const at = new Date(Date.now() + 864e5); // tomorrow, so it also shows in reminders
   assert.equal((await call('therapy.create', { patient_id: p.id, therapy: 'Shirodhara', starts_at: at.toISOString(), therapist_id: th1 }, rec)).status, 403, 'reception cannot schedule');
   assert.equal((await call('therapy.create', { patient_id: p.id, therapy: 'Abhyanga', starts_at: at.toISOString(), therapist_id: (await ok('auth.me', {}, doc)).id }, doc)).status, 400, 'must be a therapist');
-  assert.equal((await ok('therapy.create', { patient_id: p.id, therapy: 'Shirodhara', starts_at: at.toISOString(), days: 3, duration_min: 45, therapist_id: th1 }, doc)).count, 3);
+  assert.equal((await ok('therapy.create', { patient_id: p.id, therapy: 'Shirodhara', starts_at: at.toISOString(), sessions: 3, every: 1, duration_min: 45, therapist_id: th1 }, doc)).count, 3);
+  const alt = await ok('therapy.create', { patient_id: p.id, therapy: 'Nasya', starts_at: '2027-01-01T05:00:00.000Z', sessions: 3, every: 2 }, doc);
+  assert.equal(alt.count, 3);
+  const nasya = (await ok('therapy.list', { patient_id: p.id }, doc)).filter(t => t.therapy === 'Nasya').map(t => new Date(t.starts_at).toISOString().slice(0, 10));
+  assert.deepEqual(nasya, ['2027-01-01', '2027-01-03', '2027-01-05'], 'alternate days');
+  assert.equal((await call('therapy.create', { patient_id: p.id, starts_at: at.toISOString(), every: 0.5 }, doc)).status, 400);
   await ok('therapy.create', { patient_id: p.id, therapy: 'Basti', starts_at: at.toISOString(), therapist_id: th2 }, doc);
   const wide = { from: new Date(Date.now() - 864e5).toISOString(), to: new Date(Date.now() + 5 * 864e5).toISOString() };
   const mineT = await ok('therapy.list', wide, th);
@@ -122,7 +127,7 @@ test('full clinic flow', async () => {
   assert.equal((await call('therapy.setStatus', { id: mineT[1].id, status: 'cancelled' }, th)).status, 403);
   await ok('therapy.update', { id: basti.id, therapist_id: th1 }, doc);
   assert.equal((await ok('therapy.list', wide, th)).length, 4, 'reassigned → now visible to th1');
-  assert.equal((await ok('patients.profile', { id: p.id }, rec)).therapies.length, 4);
+  assert.equal((await ok('patients.profile', { id: p.id }, rec)).therapies.length, 7);
   const tomorrow = { from: new Date(at.getTime() - 36e5).toISOString(), to: new Date(at.getTime() + 36e5).toISOString() };
   const rem = await ok('reminders', tomorrow, rec);
   assert.deepEqual(rem.map(r => r.kind).sort(), ['therapy'], 'Basti only; Shirodhara day 1 is done');

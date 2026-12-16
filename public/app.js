@@ -447,6 +447,8 @@ async function appointments(view, _id, params) {
 }
 
 // ---------- therapy schedule ----------
+// Repeat interval in days → label. Number of sessions decides how long it runs.
+const REPEAT = [[1, 'Daily'], [2, 'Alternate days'], [3, 'Every 3 days'], [4, 'Every 4 days'], [7, 'Weekly'], [14, 'Every 2 weeks'], [30, 'Monthly (every 30 days)']];
 const THERAPIES = ['Abhyanga', 'Shirodhara', 'Swedana', 'Pizhichil', 'Udvartana', 'Nasya', 'Basti', 'Kati Basti', 'Janu Basti', 'Virechana', 'Vamana', 'Raktamokshana', 'Netra Tarpana', 'Patra Pinda Sweda'];
 async function therapy(view, _id, params) {
   const staff = can('receptionist', 'doctor') ? await api('staff.options') : [];
@@ -461,7 +463,7 @@ async function therapy(view, _id, params) {
       ${isNew ? '<div class="fld full"><span>Patient *</span><div id="pp"></div></div>' : ''}
       <label class="fld full"><span>Therapy</span><input name="therapy" list="therapy-names" value="${esc(x.therapy || '')}" placeholder="e.g. Shirodhara"></label>
       ${field('starts_at', isNew ? 'First session date & time' : 'Date & time', 'datetime-local', { required: true, value: x.starts_at ? localDT(new Date(x.starts_at)) : (params.date ? params.date + 'T10:00' : localDT()) })}
-      ${isNew ? field('days', 'Repeat daily for (days)', 'number', { value: 1, min: 1 }) : ''}
+      ${isNew ? field('every', 'Repeat', 'select', { value: 1, options: REPEAT }) + field('sessions', 'Number of sessions', 'number', { value: 1, min: 1 }) : ''}
       ${field('duration_min', 'Duration (minutes)', 'number', { value: x.duration_min ?? '', min: 0 })}
       ${field('therapist_id', 'Therapist', 'select', { value: x.therapist_id || '', options: thOpts })}
       ${field('notes', 'Notes for therapist', 'textarea', { full: true, value: x.notes })}</div>`;
