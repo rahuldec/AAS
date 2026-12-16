@@ -231,12 +231,14 @@ function setupView() {
 }
 
 // ---------- dashboard ----------
-async function dashboard(view) {
+async function dashboard(view, _id, params = {}) {
   const d = await api('dashboard', dayRange(today()));
   const t = (n, l, href, warn) => `<a class="tile${warn && n > 0 ? ' warn' : ''}" href="${href}"><div class="n">${esc(n)}</div><div class="l">${esc(l)}</div></a>`;
   const tiles = [];
   if (can('receptionist', 'doctor')) tiles.push(t(d.appointments, 'Appointments today', '#/appointments'), t(d.waiting, 'Waiting / booked', can('doctor') ? '#/opd' : '#/appointments', true));
   if (can('receptionist')) tiles.push(t(d.new_patients, 'New patients today', '#/patients'));
+  const fups = can('receptionist', 'doctor') ? await api('followups', { today: today() }) : [];
+  if (can('receptionist', 'doctor')) tiles.push(t(fups.filter(f => f.days <= 0).length, 'Follow-ups due', '#/dashboard?focus=followups', true));
   const quick = [
     can('receptionist', 'doctor') && '<a class="btn primary" href="#/patient-new">Register patient</a>',
     can('receptionist', 'doctor') && '<a class="btn" href="#/appointments?book=1">Book appointment</a>',
@@ -248,8 +250,19 @@ async function dashboard(view) {
     ${can('receptionist', 'doctor') ? `<div class="section-title"><h2>Today's appointments</h2><a href="#/${can('doctor') ? 'opd' : 'appointments'}">${can('doctor') ? 'Open OPD queue' : 'Manage'} →</a></div>
     ${table(['Time', 'Patient', 'Doctor', 'Reason', 'Status'], appts.map(a =>
       `<tr class="link" data-h="#/patient/${esc(a.patient_id)}"><td><b>${esc(fmtTime(a.starts_at))}</b></td><td>${esc(fullName(a))} <span class="muted small">${esc(a.patient_code)}</span></td>
-       <td>${esc(a.doctor || 'Any')}</td><td>${esc(a.reason)}</td><td>${badge(a.status)}</td></tr>`), 'No appointments booked for today.')}` : ''}`;
+       <td>${esc(a.doctor || 'Any')}</td><td>${esc(a.reason)}</td><td>${badge(a.status)}</td></tr>`), 'No appointments booked for today.')}` : ''}
+    ${can('receptionist', 'doctor') ? `<div class="section-title" id="followups"><h2>Follow-ups due</h2><span class="muted small">Overdue, today and next 7 days · drops off once booked</span></div>
+    ${table(['Due', 'Patient', 'Phone', 'Last diagnosis', 'Doctor', ''], fups.map(f => {
+      const due = f.days < 0 ? `<span class="badge b-missed">${-f.days} day${f.days === -1 ? '' : 's'} overdue</span>`
+        : f.days === 0 ? '<span class="badge b-booked">Today</span>' : `<span class="badge">In ${f.days} day${f.days === 1 ? '' : 's'}</span>`;
+      const book = `#/appointments?book=1&patient=${encodeURIComponent(f.patient_id)}&reason=Follow-up${f.days > 0 ? '&date=' + ymd(f.followup_date) : ''}`;
+      return `<tr><td>${due}<div class="muted small">${esc(fmtDate(f.followup_date))}</div></td>
+        <td><a href="#/patient/${esc(f.patient_id)}">${esc(fullName(f))}</a> <span class="muted small">${esc(f.patient_code)}</span></td>
+        <td class="nowrap">${esc(f.phone || '—')}</td><td>${esc(f.diagnosis || '—')}</td><td>${esc(f.doctor)}</td>
+        <td><div class="row-actions"><a class="btn sm primary" href="${book}">Book</a>${f.phone ? `<a class="btn sm" href="tel:${esc(f.phone)}">Call</a>` : ''}</div></td></tr>`;
+    }), 'No follow-ups due. Set a follow-up date when finalising a consultation.')}` : ''}`;
   linkRows(view);
+  if (params.focus === 'followups') $('#followups')?.scrollIntoView({ block: 'start' });
 }
 
 // ---------- patients ----------
@@ -382,8 +395,8 @@ async function appointments(view, _id, params) {
     const d = modal('Book appointment', `<div class="grid">
         <div class="fld full"><span>Patient *</span><div id="pp"></div></div>
         ${field('doctor_id', 'Doctor', 'select', { options: [['', 'Any available'], ...doctors.map(x => [x.id, x.name])], value: ME.role === 'doctor' ? ME.id : '' })}
-        ${field('starts_at', 'Date & time', 'datetime-local', { value: localDT() })}
-        ${field('reason', 'Reason / complaint', 'text', { full: true })}
+        ${field('starts_at', 'Date & time', 'datetime-local', { value: /^\d{4}-\d{2}-\d{2}$/.test(params.date || '') ? params.date + 'T10:00' : localDT() })}
+        ${field('reason', 'Reason / complaint', 'text', { full: true, value: params.reason || '' })}
         ${field('walk_in', 'Walk-in: patient is here now (mark arrived)', 'checkbox', { full: true })}</div>`,
     async f => {
       if (!patient) throw new Error('Choose a patient');

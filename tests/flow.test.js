@@ -79,9 +79,25 @@ test('full clinic flow', async () => {
   assert.equal(recProfile.consultations, undefined, 'reception never sees clinical notes');
   assert.equal((await ok('patients.profile', { id: p.id }, doc)).consultations.length, 1);
 
+  // follow-ups: overdue visit shows up, then drops off once the patient is booked again
+  const td = new Date().toISOString().slice(0, 10);
+  const back = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
+  const fp = await ok('patients.create', { first_name: 'Gopal', phone: '9833333333' }, rec);
+  const fc = await ok('consult.start', { patient_id: fp.id }, doc);
+  await ok('consult.save', { id: fc.id, diagnosis: 'Amlapitta', followup_date: back(-2), finalize: true }, doc);
+  const far = await ok('consult.start', { patient_id: blank.id }, doc);
+  await ok('consult.save', { id: far.id, followup_date: back(30), finalize: true }, doc);
+  let fu = await ok('followups', { today: td }, rec);
+  assert.deepEqual(fu.map(f => [f.patient_code, f.days, f.diagnosis]), [[fp.patient_code, -2, 'Amlapitta']], 'only the due one, 30 days out is hidden');
+  assert.equal(fu[0].followup_date, back(-2));
+  assert.equal((await call('followups', { today: 'x' }, rec)).status, 400);
+  await ok('appointments.create', { patient_id: fp.id, reason: 'Follow-up' }, rec);
+  fu = await ok('followups', { today: td }, rec);
+  assert.equal(fu.length, 0, 'booked → off the list');
+
 
   const dash = await ok('dashboard', day(), admin);
-  assert.equal(dash.new_patients, 2);
+  assert.equal(dash.new_patients, 3);
   assert.ok((await ok('audit.list', {}, admin)).length > 8);
   assert.equal((await call('audit.list', {}, rec)).status, 403);
   // admin cannot lock themselves out
