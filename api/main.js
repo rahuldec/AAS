@@ -22,7 +22,8 @@ module.exports = async function handler(req, res) {
       const id = readSession(req);
       if (id) [me] = await sql`select s.*, b.name branch_name from staff s join branches b on b.id = s.branch_id where s.id = ${id} and s.active`;
       if (!me) return res.status(401).json({ error: 'Please log in' });
-      if (def.roles !== 'any' && me.role !== 'admin' && !def.roles.includes(me.role))
+      // Doctors have full admin access (clinic decision).
+      if (def.roles !== 'any' && !['admin', 'doctor'].includes(me.role) && !def.roles.includes(me.role))
         return res.status(403).json({ error: 'Your role cannot do this' });
     }
     const out = await def.fn({ sql, me, req, res }, body.args || {});

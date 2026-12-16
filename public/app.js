@@ -16,6 +16,8 @@ const fmtDate = v => (v ? new Date(String(v).length === 10 ? v + 'T00:00:00' : v
 const fmtTime = v => (v ? new Date(v).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '');
 const fmtDT = v => (v ? `${fmtDate(v)} ${fmtTime(v)}` : '');
 const fullName = p => `${p.first_name || ''} ${p.last_name || ''}`.trim() || 'Unnamed patient';
+// wa.me needs the number with country code; bare 10-digit numbers are Indian.
+const waLink = (phone, text) => { const d = String(phone).replace(/\D/g, ''); return `https://wa.me/${d.length === 10 ? '91' + d : d}?text=${encodeURIComponent(text)}`; };
 const badge = s => `<span class="badge b-${esc(s)}">${esc(String(s).replace('_', ' '))}</span>`;
 function age(dob) {
   if (!dob) return '';
@@ -26,7 +28,8 @@ function age(dob) {
 }
 
 let ME = null;
-const can = (...roles) => ME && (ME.role === 'admin' || roles.includes(ME.role));
+// Doctors have full admin access (clinic decision), same as the server.
+const can = (...roles) => ME && (['admin', 'doctor'].includes(ME.role) || roles.includes(ME.role));
 
 async function api(op, args = {}) {
   const r = await fetch('/api/main', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, args }) });
@@ -157,11 +160,13 @@ const ICON = {
   appointments: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>',
   opd: '<path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/>',
   admin: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  therapy: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
 };
 const NAV = [
   ['dashboard', 'Today', null],
-  ['patients', 'Patients', null],
+  ['patients', 'Patients', ['receptionist', 'doctor']],
   ['appointments', 'Appointments', ['receptionist', 'doctor']],
+  ['therapy', 'Therapy', ['receptionist', 'doctor', 'therapist']],
   ['opd', 'OPD', ['doctor']],
   ['admin', 'Admin', []],
 ];
@@ -245,6 +250,10 @@ async function dashboard(view, _id, params = {}) {
     can('doctor') && '<a class="btn" href="#/opd">Open OPD workspace</a>',
   ].filter(Boolean).join('');
   const appts = can('receptionist', 'doctor') ? await api('appointments.list', dayRange(today())) : [];
+  const ther = (await api('therapy.list', dayRange(today()))).filter(x => x.status !== 'cancelled');
+  tiles.push(t(ther.length, ME.role === 'therapist' ? 'My therapies today' : 'Therapies today', '#/therapy'));
+  const tmr = ymd(localDT(new Date(Date.now() + 864e5)));
+  const rem = can('receptionist', 'doctor') ? await api('reminders', dayRange(tmr)) : [];
   view.innerHTML = `<div class="bar"><h1>Namaste, ${esc(ME.name.split(' ')[0])}</h1><span class="muted">${esc(fmtDate(today()))}</span></div>
     <div class="tiles">${tiles.join('')}</div><div class="quick">${quick}</div>
     ${can('receptionist', 'doctor') ? `<div class="section-title"><h2>Today's appointments</h2><a href="#/${can('doctor') ? 'opd' : 'appointments'}">${can('doctor') ? 'Open OPD queue' : 'Manage'} →</a></div>
@@ -260,7 +269,17 @@ async function dashboard(view, _id, params = {}) {
         <td><a href="#/patient/${esc(f.patient_id)}">${esc(fullName(f))}</a> <span class="muted small">${esc(f.patient_code)}</span></td>
         <td class="nowrap">${esc(f.phone || '—')}</td><td>${esc(f.diagnosis || '—')}</td><td>${esc(f.doctor)}</td>
         <td><div class="row-actions"><a class="btn sm primary" href="${book}">Book</a>${f.phone ? `<a class="btn sm" href="tel:${esc(f.phone)}">Call</a>` : ''}</div></td></tr>`;
-    }), 'No follow-ups due. Set a follow-up date when finalising a consultation.')}` : ''}`;
+    }), 'No follow-ups due. Set a follow-up date when finalising a consultation.')}` : ''}
+    ${ME.role === 'therapist' ? `<div class="section-title"><h2>My therapies today</h2><a href="#/therapy">Open schedule →</a></div>
+    ${table(['Time', 'Patient', 'Therapy', 'Status'], ther.map(x => `<tr><td><b>${esc(fmtTime(x.starts_at))}</b></td><td>${esc(fullName(x))}</td><td>${esc(x.therapy || 'Therapy')}</td><td>${badge(x.status)}</td></tr>`), 'No therapies assigned to you today.')}` : ''}
+    ${can('receptionist', 'doctor') ? `<div class="section-title" id="reminders"><h2>Reminders for tomorrow</h2><span class="muted small">${esc(fmtDate(tmr))} · tap WhatsApp to send</span></div>
+    ${table(['Time', 'Patient', 'For', 'Phone', ''], rem.map(r => {
+      const what = r.kind === 'therapy' ? `${r.therapy || 'Therapy'}${r.staff ? ' with ' + r.staff : ''}` : `Appointment${r.staff ? ' with ' + r.staff : ''}`;
+      const wa = r.phone && r.consent_comm ? waLink(r.phone, `Namaste ${fullName(r)}, this is a reminder from Aas Ayurveda: your ${r.kind === 'therapy' ? (r.therapy || 'therapy') + ' session' : 'appointment'} is tomorrow, ${fmtDate(r.starts_at)} at ${fmtTime(r.starts_at)}. Please arrive 10 minutes early.`) : '';
+      return `<tr><td><b>${esc(fmtTime(r.starts_at))}</b></td><td><a href="#/patient/${esc(r.patient_id)}">${esc(fullName(r))}</a> <span class="muted small">${esc(r.patient_code)}</span></td>
+        <td>${esc(what)}</td><td class="nowrap">${esc(r.phone || '—')}</td>
+        <td>${wa ? `<a class="btn sm primary" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : `<span class="muted small">${r.phone ? 'No consent' : 'No phone'}</span>`}</td></tr>`;
+    }), 'Nothing booked for tomorrow.')}` : ''}`;
   linkRows(view);
   if (params.focus === 'followups') $('#followups')?.scrollIntoView({ block: 'start' });
 }
@@ -342,7 +361,7 @@ async function patientView(view, id) {
   view.innerHTML = `<div class="bar"><h1>${esc(fullName(p))}</h1>
       ${can('receptionist', 'doctor') ? `<a class="btn" href="#/patient-edit/${esc(id)}">Edit</a><a class="btn" href="#/appointments?book=1&patient=${esc(id)}">Book appointment</a>` : ''}
       ${can('admin') ? '<button type="button" class="danger" id="delp">Delete</button>' : ''}
-      ${can('doctor') ? '<button class="primary" id="consult">Start consultation</button>' : ''}</div>
+      ${can('doctor') ? `<a class="btn" href="#/therapy?add=1&patient=${esc(id)}">Schedule therapy</a><button class="primary" id="consult">Start consultation</button>` : ''}</div>
     <div class="two"><div class="card pcard">
       <div class="code">${esc(p.patient_code)}</div> ${badge(p.status)}
       <dl class="kv">
@@ -369,6 +388,10 @@ async function patientView(view, id) {
   t.push(['appts', `Appointments (${d.appointments.length})`, b => {
     b.innerHTML = table(['When', 'Doctor', 'Reason', 'Status'], d.appointments.map(a =>
       `<tr><td>${esc(fmtDT(a.starts_at))}</td><td>${esc(a.doctor)}</td><td>${esc(a.reason)}</td><td>${badge(a.status)}</td></tr>`), 'No appointments.');
+  }]);
+  t.push(['therapy', `Therapies (${d.therapies.length})`, b => {
+    b.innerHTML = table(['When', 'Therapy', 'Therapist', 'Status'], d.therapies.map(x =>
+      `<tr><td class="nowrap">${esc(fmtDT(x.starts_at))}</td><td>${esc(x.therapy || 'Therapy')}${x.duration_min ? ` <span class="muted small">${esc(x.duration_min)} min</span>` : ''}</td><td>${esc(x.therapist || '—')}</td><td>${badge(x.status)}</td></tr>`), 'No therapies scheduled.');
   }]);
   tabs($('#ptabs'), t);
 }
@@ -421,6 +444,68 @@ async function appointments(view, _id, params) {
   if ($('#book')) $('#book').onclick = act(openBook);
   await load();
   if (params.book && $('#book')) openBook();
+}
+
+// ---------- therapy schedule ----------
+const THERAPIES = ['Abhyanga', 'Shirodhara', 'Swedana', 'Pizhichil', 'Udvartana', 'Nasya', 'Basti', 'Kati Basti', 'Janu Basti', 'Virechana', 'Vamana', 'Raktamokshana', 'Netra Tarpana', 'Patra Pinda Sweda'];
+async function therapy(view, _id, params) {
+  const staff = can('receptionist', 'doctor') ? await api('staff.options') : [];
+  const therapists = staff.filter(s => s.role === 'therapist');
+  view.innerHTML = `<div class="bar"><h1>${ME.role === 'therapist' ? 'My therapy schedule' : 'Therapy schedule'}</h1>
+      <input type="date" id="day" aria-label="Day" value="${esc(params.day || today())}">
+      ${therapists.length ? `<select id="thf" aria-label="Therapist"><option value="">All therapists</option>${therapists.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>` : ''}
+      ${can('doctor') ? '<button class="primary" id="add">Schedule therapy</button>' : ''}</div>
+    <datalist id="therapy-names">${THERAPIES.map(n => `<option value="${esc(n)}">`).join('')}</datalist><div id="list"></div>`;
+  const thOpts = [['', 'Not assigned yet'], ...therapists.map(x => [x.id, x.name])];
+  const form = (x, isNew) => `<div class="grid">
+      ${isNew ? '<div class="fld full"><span>Patient *</span><div id="pp"></div></div>' : ''}
+      <label class="fld full"><span>Therapy</span><input name="therapy" list="therapy-names" value="${esc(x.therapy || '')}" placeholder="e.g. Shirodhara"></label>
+      ${field('starts_at', isNew ? 'First session date & time' : 'Date & time', 'datetime-local', { required: true, value: x.starts_at ? localDT(new Date(x.starts_at)) : (params.date ? params.date + 'T10:00' : localDT()) })}
+      ${isNew ? field('days', 'Repeat daily for (days)', 'number', { value: 1, min: 1 }) : ''}
+      ${field('duration_min', 'Duration (minutes)', 'number', { value: x.duration_min ?? '', min: 0 })}
+      ${field('therapist_id', 'Therapist', 'select', { value: x.therapist_id || '', options: thOpts })}
+      ${field('notes', 'Notes for therapist', 'textarea', { full: true, value: x.notes })}</div>`;
+  const load = async () => {
+    const rows = await api('therapy.list', { ...dayRange($('#day').value), therapist_id: $('#thf')?.value });
+    $('#list').innerHTML = table(['Time', 'Patient', 'Therapy', 'Therapist', 'Status', ''], rows.map(x => {
+      const b = [];
+      if (x.status === 'scheduled' && can('therapist')) b.push(`<button class="sm primary" data-s="done" data-id="${x.id}">Done</button><button class="sm" data-s="missed" data-id="${x.id}">Missed</button>`);
+      if (can('doctor')) {
+        b.push(`<button class="sm" data-edit="${x.id}">Edit</button>`);
+        if (x.status === 'scheduled') b.push(`<button class="sm danger" data-s="cancelled" data-id="${x.id}">Cancel</button>`);
+        else b.push(`<button class="sm" data-s="scheduled" data-id="${x.id}">Reopen</button>`);
+      }
+      const who = can('receptionist', 'doctor') ? `<a href="#/patient/${esc(x.patient_id)}">${esc(fullName(x))}</a>` : esc(fullName(x));
+      return `<tr><td class="nowrap"><b>${esc(fmtTime(x.starts_at))}</b>${x.duration_min ? `<div class="muted small">${esc(x.duration_min)} min</div>` : ''}</td>
+        <td>${who} <span class="muted small">${esc(x.patient_code)}</span></td>
+        <td>${esc(x.therapy || 'Therapy')}${x.notes ? `<div class="muted small">${esc(x.notes)}</div>` : ''}</td><td>${esc(x.therapist || '—')}</td>
+        <td>${badge(x.status)}</td><td><div class="row-actions">${b.join('')}</div></td></tr>`;
+    }), 'No therapies on this day.');
+    $$('[data-s]', view).forEach(btn => (btn.onclick = act(async () => { await api('therapy.setStatus', { id: Number(btn.dataset.id), status: btn.dataset.s }); load(); })));
+    $$('[data-edit]', view).forEach(btn => (btn.onclick = () => {
+      const x = rows.find(r => r.id === Number(btn.dataset.edit));
+      modal('Edit therapy session', form(x, false), async f => {
+        await api('therapy.update', { ...f, id: x.id, starts_at: new Date(f.starts_at).toISOString() });
+        toast('Session updated'); $('#day').value = f.starts_at.slice(0, 10); load();
+      });
+    }));
+  };
+  $('#day').onchange = load;
+  if ($('#thf')) $('#thf').onchange = load;
+  const openAdd = async () => {
+    let patient = null;
+    const preset = params.patient ? (await api('patients.profile', { id: params.patient })).patient : null;
+    const d = modal('Schedule therapy', form({}, true), async f => {
+      if (!patient) throw new Error('Choose a patient');
+      const r = await api('therapy.create', { ...f, patient_id: patient.id, starts_at: new Date(f.starts_at).toISOString() });
+      toast(r.count > 1 ? `${r.count} sessions scheduled` : 'Session scheduled');
+      $('#day').value = f.starts_at.slice(0, 10); load();
+    }, 'Schedule');
+    patientPicker($('#pp', d), p => (patient = p), preset);
+  };
+  if ($('#add')) $('#add').onclick = act(openAdd);
+  await load();
+  if (params.add && $('#add')) openAdd();
 }
 
 // ---------- OPD workspace (doctor) ----------
@@ -548,7 +633,7 @@ async function consult(view, id) {
 // ---------- admin ----------
 async function admin(view) {
   view.innerHTML = '<div class="bar"><h1>Administration</h1></div><div id="t"></div>';
-  const ROLE_OPTS = [['receptionist', 'Receptionist'], ['doctor', 'Doctor'], ['admin', 'Administrator']];
+  const ROLE_OPTS = [['receptionist', 'Receptionist'], ['doctor', 'Doctor'], ['therapist', 'Therapist'], ['admin', 'Administrator']];
   tabs($('#t'), [
     ['staff', 'Members', async b => {
       const [staff, branches] = await Promise.all([api('staff.list'), api('branches.list')]);
@@ -600,7 +685,7 @@ async function account(view) {
 
 const ROUTES = {
   dashboard, patients, 'patient-new': v => patientForm(v), 'patient-edit': patientForm, patient: patientView,
-  appointments, opd, consult, admin, account,
+  appointments, therapy, opd, consult, admin, account,
 };
 const ROUTE_NAV = { 'patient-new': 'patients', 'patient-edit': 'patients', patient: 'patients', consult: 'opd' };
 

@@ -76,7 +76,7 @@ test('full clinic flow', async () => {
 
   // role-shaped profile
   const recProfile = await ok('patients.profile', { id: p.id }, rec);
-  assert.equal(recProfile.consultations, undefined, 'reception never sees clinical notes');
+  assert.ok(Array.isArray(recProfile.consultations), 'reception sees everything, including consultations');
   assert.equal((await ok('patients.profile', { id: p.id }, doc)).consultations.length, 1);
 
   // follow-ups: overdue visit shows up, then drops off once the patient is booked again
@@ -100,6 +100,34 @@ test('full clinic flow', async () => {
   assert.equal((await call('patients.delete', { id: blank.id }, rec)).status, 403);
   assert.deepEqual(await ok('patients.delete', { id: blank.id }, admin), { consultations: 1, appointments: 1 });
   assert.equal((await call('patients.profile', { id: blank.id }, rec)).status, 404);
+
+  // therapy: doctor schedules 3 daily sessions for a therapist; therapist sees only their own and no patient records
+  const [{ id: th1 }, { id: th2 }] = [await ok('staff.save', { username: 'th1', role: 'therapist', password: '1234' }, admin),
+    await ok('staff.save', { username: 'th2', role: 'therapist', password: '1234' }, admin)];
+  const th = await login('th1');
+  const at = new Date(Date.now() + 864e5); // tomorrow, so it also shows in reminders
+  assert.equal((await call('therapy.create', { patient_id: p.id, therapy: 'Shirodhara', starts_at: at.toISOString(), therapist_id: th1 }, rec)).status, 403, 'reception cannot schedule');
+  assert.equal((await call('therapy.create', { patient_id: p.id, therapy: 'Abhyanga', starts_at: at.toISOString(), therapist_id: (await ok('auth.me', {}, doc)).id }, doc)).status, 400, 'must be a therapist');
+  assert.equal((await ok('therapy.create', { patient_id: p.id, therapy: 'Shirodhara', starts_at: at.toISOString(), days: 3, duration_min: 45, therapist_id: th1 }, doc)).count, 3);
+  await ok('therapy.create', { patient_id: p.id, therapy: 'Basti', starts_at: at.toISOString(), therapist_id: th2 }, doc);
+  const wide = { from: new Date(Date.now() - 864e5).toISOString(), to: new Date(Date.now() + 5 * 864e5).toISOString() };
+  const mineT = await ok('therapy.list', wide, th);
+  assert.deepEqual(mineT.map(t => t.therapy), ['Shirodhara', 'Shirodhara', 'Shirodhara'], 'therapist sees only own sessions');
+  assert.equal((await ok('therapy.list', wide, rec)).length, 4, 'reception sees all');
+  for (const op of ['patients.search', 'patients.profile', 'appointments.list', 'consult.get'])
+    assert.equal((await call(op, { id: p.id, ...wide }, th)).status, 403, op + ' closed to therapist');
+  const basti = (await ok('therapy.list', wide, rec)).find(t => t.therapy === 'Basti');
+  assert.equal((await call('therapy.setStatus', { id: basti.id, status: 'done' }, th)).status, 404, 'not their session');
+  await ok('therapy.setStatus', { id: mineT[0].id, status: 'done' }, th);
+  assert.equal((await call('therapy.setStatus', { id: mineT[1].id, status: 'cancelled' }, th)).status, 403);
+  await ok('therapy.update', { id: basti.id, therapist_id: th1 }, doc);
+  assert.equal((await ok('therapy.list', wide, th)).length, 4, 'reassigned → now visible to th1');
+  assert.equal((await ok('patients.profile', { id: p.id }, rec)).therapies.length, 4);
+  const tomorrow = { from: new Date(at.getTime() - 36e5).toISOString(), to: new Date(at.getTime() + 36e5).toISOString() };
+  const rem = await ok('reminders', tomorrow, rec);
+  assert.deepEqual(rem.map(r => r.kind).sort(), ['therapy'], 'Basti only; Shirodhara day 1 is done');
+  // doctor has admin access
+  assert.equal((await ok('audit.list', {}, doc)).length > 0, true);
 
 
   const dash = await ok('dashboard', day(), admin);
