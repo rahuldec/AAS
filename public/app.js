@@ -210,7 +210,7 @@ async function route(initial) {
 
 function loginView() {
   $('#app').innerHTML = `<main class="auth"><div class="logo">${LOGO}</div>
-    <form class="card"><h1>Staff login</h1>
+    <form class="card"><h1>Member login</h1>
       <div class="grid">${field('username', 'Username', 'text', { required: true, full: true, auto: 'username' })}${field('password', 'Password', 'password', { required: true, full: true, auto: 'current-password' })}</div>
       <div class="actions"><button class="primary">Log in</button></div></form></main>`;
   bindSubmit($('form'), async d => { await api('auth.login', d); boot(); });
@@ -539,13 +539,13 @@ async function admin(view) {
   view.innerHTML = '<div class="bar"><h1>Administration</h1></div><div id="t"></div>';
   const ROLE_OPTS = [['receptionist', 'Receptionist'], ['doctor', 'Doctor'], ['admin', 'Administrator']];
   tabs($('#t'), [
-    ['staff', 'Staff', async b => {
+    ['staff', 'Members', async b => {
       const [staff, branches] = await Promise.all([api('staff.list'), api('branches.list')]);
       const multi = branches.length > 1;
-      b.innerHTML = '<div class="bar"><button class="primary" id="add">Add staff</button></div>' + table(['Name', 'Username', 'Role', ...(multi ? ['Branch'] : []), 'Status', ''], staff.map(s =>
+      b.innerHTML = '<div class="bar"><button class="primary" id="add">Add member</button></div>' + table(['Name', 'Username', 'Role', ...(multi ? ['Branch'] : []), 'Status', ''], staff.map(s =>
         `<tr><td><b>${esc(s.name)}</b><div class="muted small">${esc(s.phone)}</div></td><td>${esc(s.username)}</td><td>${esc(s.role)}</td>${multi ? `<td>${esc(s.branch_name)}</td>` : ''}<td>${badge(s.active ? 'active' : 'inactive')}</td>
          <td><button class="sm" data-edit="${s.id}">Edit</button></td></tr>`));
-      const edit = s => modal(s.id ? 'Edit staff' : 'Add staff', `<div class="grid">
+      const edit = s => modal(s.id ? 'Edit member' : 'Add member', `<div class="grid">
           ${field('name', 'Full name', 'text', { value: s.name, full: true })}
           ${field('username', 'Username', 'text', { required: true, value: s.username })}
           ${field('phone', 'Phone', 'tel', { value: s.phone })}
@@ -559,7 +559,7 @@ async function admin(view) {
     }],
     ['branches', 'Branches', async b => {
       const branches = await api('branches.list');
-      b.innerHTML = '<div class="bar"><button class="primary" id="add">Add branch</button><span class="muted small">Each user works in their own branch; change it under Staff.</span></div>' +
+      b.innerHTML = '<div class="bar"><button class="primary" id="add">Add branch</button><span class="muted small">Each user works in their own branch; change it under Members.</span></div>' +
         table(['Code', 'Name', 'Address', 'Phone', 'Status', ''], branches.map(x =>
           `<tr><td><b>${esc(x.code)}</b></td><td>${esc(x.name)}</td><td>${esc(x.address)}</td><td>${esc(x.phone)}</td><td>${badge(x.active ? 'active' : 'inactive')}</td><td><button class="sm" data-edit="${x.id}">Edit</button></td></tr>`));
       const edit = x => modal(x.id ? 'Edit branch' : 'Add branch', `<div class="grid">
@@ -573,7 +573,7 @@ async function admin(view) {
     ['audit', 'Audit log', async b => {
       const rows = await api('audit.list');
       b.innerHTML = table(['When', 'Who', 'Action', 'Record', 'Details'], rows.map(l =>
-        `<tr><td class="small">${esc(fmtDT(l.at))}</td><td>${esc(l.staff_name || '—')}</td><td>${esc(l.action)}</td><td>${esc(l.entity)} <span class="muted small">${esc(l.entity_id)}</span></td>
+        `<tr><td class="small">${esc(fmtDT(l.at))}</td><td>${esc(l.staff_name || '—')}</td><td>${esc(l.action)}</td><td>${esc(l.entity === 'staff' ? 'member' : l.entity)} <span class="muted small">${esc(l.entity_id)}</span></td>
          <td class="small muted">${esc(l.data ? JSON.stringify(l.data).slice(0, 160) : '')}</td></tr>`), 'No activity yet.');
     }],
   ]);
